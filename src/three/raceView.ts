@@ -3,10 +3,11 @@ import { boxAt, pitZone } from '../core/pitStop';
 import { pitsOf } from '../core/pits';
 import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
-import { createCar } from './cars';
+import { createCar, PLANS } from './cars';
+import { Cockpit, type Dash } from './cockpit';
 import { Flames } from './flames';
 import { createPitCrew, type PitCrew } from './pitCrew';
-import { disposeScene, environment, openAir, renderStage } from './stage';
+import { disposeScene, environment, filmStage, openAir, renderStage } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -69,8 +70,19 @@ export class RaceView {
   private aimHeight = 0;
   /** Pendant le changement de pneus, la caméra tourne sur le côté : 0 derrière la voiture, 1 sur le côté. */
   private orbit = 0;
+  /** Habitacle de la première voiture, construit à la première utilisation. */
+  private cockpit: Cockpit | null = null;
+  /** Vue du pilote. La caméra ressort pendant le changement de pneus, pour montrer l'équipe. */
+  inside = false;
+  private dash: Dash = { kmh: 0, rpm: 0, gear: 1 };
+  /** Ce que voit le rétroviseur, filmé une image sur trois. */
+  private readonly mirror = new THREE.PerspectiveCamera(26, 2.5 / 0.66, 4, 16000);
+  private reflection: THREE.WebGLRenderTarget | null = null;
+  private frame = 0;
+  /** Regard du pilote vers la sortie du virage, en radians. */
+  private glance = 0;
 
-  constructor(private readonly track: Track, setups: CarSetup[]) {
+  constructor(private readonly track: Track, private readonly setups: CarSetup[]) {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
     this.sun = addLights(this.scene, 700);
@@ -109,7 +121,55 @@ export class RaceView {
     const served = pits[0] !== undefined && pits[0].progress > 0 && pits[0].progress < 0.9;
     this.orbit += (Number(served) - this.orbit) * (1 - Math.exp(-3.5 * dt));
     this.follow(states[0], dt);
+    const driving = this.inside && !served;
+    if (driving) this.drive(states[0], dt);
+    if (this.cockpit) this.cockpit.group.visible = driving;
+    const strut = this.cars[0].group.getObjectByName('halo-strut');
+    if (strut) strut.visible = !driving;
     this.redraw();
+  }
+
+  /** Vitesse, régime et rapport affichés dans l'habitacle. */
+  setDash(dash: Dash): void {
+    this.dash = dash;
+  }
+
+  /** Place la caméra derrière le volant. */
+  private drive(car: CarState, dt: number): void {
+    const { group, steer } = this.cars[0];
+    if (!this.cockpit) {
+      const { model } = this.setups[0];
+      this.cockpit = new Cockpit(this.setups[0], model === 'monoplace' ? null : PLANS[model]);
+      group.add(this.cockpit.group);
+      this.reflection = new THREE.WebGLRenderTarget(384, 101, { samples: 2 });
+      // Un miroir inverse la gauche et la droite.
+      Object.assign(this.reflection.texture, { colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping });
+      this.reflection.texture.repeat.x = -1;
+      this.cockpit.reflection.map = this.reflection.texture;
+    }
+    this.cockpit.update(steer, this.dash);
+    const speed = Math.hypot(car.vx, car.vy);
+    this.glance += (steer * 0.45 - this.glance) * (1 - Math.exp(-6 * dt));
+    group.updateMatrixWorld();
+    const { eye } = this.cockpit;
+    this.camera.position.copy(eye).applyMatrix4(group.matrixWorld);
+    // Le pilote regarde un peu vers le bas, assez pour voir ses mains et ses instruments.
+    const ahead = new THREE.Vector3(eye.x + 100 * Math.cos(this.glance), eye.y - 12, eye.z + 100 * Math.sin(this.glance));
+    this.camera.up.set(0, 1, 0).transformDirection(group.matrixWorld);
+    this.camera.lookAt(ahead.applyMatrix4(group.matrixWorld));
+    this.camera.up.set(0, 1, 0);
+    if (this.reflection && this.frame++ % 3 === 0) {
+      this.mirror.position.copy(new THREE.Vector3(-26, 15, 0).applyMatrix4(group.matrixWorld));
+      this.mirror.lookAt(new THREE.Vector3(-126, 7, 0).applyMatrix4(group.matrixWorld));
+      group.visible = false;
+      this.sky?.position.set(this.mirror.position.x, this.mirror.position.y - 46, this.mirror.position.z);
+      filmStage(this.scene, this.mirror, this.reflection);
+      group.visible = true;
+    }
+    this.sky?.position.set(this.camera.position.x, this.camera.position.y - 46, this.camera.position.z);
+    this.camera.fov = 66 + speed * 0.012;
+    this.camera.near = 1.2;
+    this.camera.updateProjectionMatrix();
   }
 
   /** Redessine sans rien faire avancer, pendant une pause. */
@@ -185,6 +245,7 @@ export class RaceView {
     this.camera.lookAt(aim.x, this.aimHeight, aim.y);
     this.sky?.position.set(eye.x, this.cameraHeight - 46, eye.y);
     this.camera.fov = 60 + speed * 0.028;
+    this.camera.near = 4;
     this.camera.updateProjectionMatrix();
     // L'ombre suit la voiture, un peu en avant.
     this.sun.target.position.set(car.x + cos * 300, base, car.y + sin * 300);
@@ -192,6 +253,8 @@ export class RaceView {
   }
 
   dispose(): void {
+    this.cockpit?.dispose();
+    this.reflection?.dispose();
     disposeScene(this.scene);
   }
 }

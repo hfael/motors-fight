@@ -98,10 +98,12 @@ export const ENGINES: Record<CarModel, EngineProfile> = {
   /** Esprit Nissan GT-R R35 : V6 biturbo, rauque, avec un « stututu » très présent. */
   ronin: {
     idleRpm: 800, launchRpm: 3600, maxRpm: 7100,
-    cylinders: [1, 0.8, 0.95, 0.72, 1.05, 0.84],
-    bankDelay: 0.0011, turbulence: 0.7, drive: 2.1,
-    resonances: [[78, 45, 0.9], [165, 80, 1], [335, 140, 1], [610, 230, 0.7], [1150, 450, 0.45], [2400, 950, 0.25]],
-    brightness: 6800, volume: 1,
+    // Ordre 1-2-3-4-5-6 : les coups passent d'un banc à l'autre, et chaque banc a son turbo et sa ligne d'échappement.
+    // L'écart entre les deux bancs donne le râle creux d'un V6, une octave sous la note principale.
+    cylinders: [1.02, 0.84, 0.97, 0.9, 1.05, 0.82],
+    bankDelay: 0.0009, turbulence: 0.62, drive: 2.3,
+    resonances: [[92, 50, 0.7], [182, 80, 0.6], [350, 130, 1.3], [560, 190, 1.2], [980, 330, 0.95], [1750, 600, 0.7], [3100, 1100, 0.4]],
+    brightness: 8400, volume: 1,
     gears: [0.2, 0.34, 0.5, 0.67, 0.85, 1.04], climbRate: 0.27,
     shiftTime: 0.09, shiftCut: 0.3, gearbox: 'dual', whine: 0.95, clunk: 0.6, starter: 'crank',
     turbo: 1, release: 'flutter', releaseVolume: 1.4, turbine: 0, pops: 8, popVolume: 1.3,

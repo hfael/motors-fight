@@ -4,7 +4,7 @@ import type { CarModel, CarSetup, PaintFinish, WheelStyle } from '../core/types'
 import { CarBody, NOSE, Pen, TAIL, WHEEL, type Blueprint, type Face, type Pt } from './carBody';
 import { APEX, KURVE, NOCTURNE, RONIN, ROSSA, TITAN, TORO } from './carPlans';
 import { addNeon, addNumber, addWideKit, isWide, WIDER } from './kits';
-import { MONOPLACE, monoplaceParts } from './monoplace';
+import { haloStrut, MONOPLACE, monoplaceParts } from './monoplace';
 
 export const CAR_MODELS: { value: CarModel; label: string }[] = [
   { value: 'kurve', label: 'Kurve' },
@@ -17,7 +17,7 @@ export const CAR_MODELS: { value: CarModel; label: string }[] = [
   { value: 'nocturne', label: 'Nocturne' },
 ];
 
-const PLANS: Record<Exclude<CarModel, 'monoplace'>, Blueprint> = { kurve: KURVE, rossa: ROSSA, toro: TORO, apex: APEX, ronin: RONIN, titan: TITAN, nocturne: NOCTURNE };
+export const PLANS: Record<Exclude<CarModel, 'monoplace'>, Blueprint> = { kurve: KURVE, rossa: ROSSA, toro: TORO, apex: APEX, ronin: RONIN, titan: TITAN, nocturne: NOCTURNE };
 
 const MATTE_BLACK = 0x111214;
 
@@ -368,6 +368,11 @@ function createMonoplace(setup: CarSetup, detail: number): THREE.Group {
   const m = createMaterials(setup, 0x202226, setup.finish);
   const car = new THREE.Group();
   for (const [name, list] of Object.entries(monoplaceParts(setup.livery, setup.kit)) as [keyof Parts, THREE.BufferGeometry[]][]) car.add(new THREE.Mesh(merge(list), m[name]));
+  if (isWide(setup.kit)) {
+    const strut = new THREE.Mesh(haloStrut(), m.black);
+    strut.name = 'halo-strut';
+    car.add(strut);
+  }
   car.userData.exhausts = MONOPLACE.exhausts.map((e) => e.clone());
   const axle = (i: 0 | 1): Axle => [MONOPLACE.axles[i], MONOPLACE.tracks[i], MONOPLACE.widths[i]];
   addWheels(car, setup, m, detail, axle(0), axle(1));

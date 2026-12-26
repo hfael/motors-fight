@@ -8,7 +8,7 @@ import { raceReward } from '../core/garage';
 import { unlockRewards } from '../core/rewards';
 import { stepCar } from '../core/physics';
 import { fromStart, locateOnTrack } from '../core/pits';
-import { limitPitSpeed, newPitStop, PENALTY_MS, pitZone, servePit, SERVICE_MS, serviceProgress, type PitStop } from '../core/pitStop';
+import { boxAt, limitPitSpeed, newPitStop, PENALTY_MS, pitZone, servePit, SERVICE_MS, serviceProgress, type PitStop } from '../core/pitStop';
 import { advance, formatTime, lapMessage, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
@@ -91,6 +91,8 @@ export class RaceScene extends Phaser.Scene {
   /** Un seul pour toutes les courses. null si le navigateur n'a pas Web Audio. */
   private audio: GameSound | null = null;
   private muted = false;
+  /** Vue du pilote, gardée d'une course à l'autre. */
+  private inside = false;
   /** Menu pause ouvert, ou null. */
   private pauseMenu: ReturnType<typeof openPauseMenu> | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -104,6 +106,8 @@ export class RaceScene extends Phaser.Scene {
   private dots!: Phaser.GameObjects.Graphics;
   private box!: Gearbox;
   private meter!: ReturnType<typeof createSpeedometer>;
+  /** Le compteur du bas, masqué dans l'habitacle qui a les siens. */
+  private meterLayer!: Phaser.GameObjects.Container;
 
   constructor() {
     super('race');
@@ -124,6 +128,7 @@ export class RaceScene extends Phaser.Scene {
 
     this.createRacers();
     this.view = new RaceView(this.track, this.racers.map((r) => r.setup));
+    this.view.inside = this.inside;
     this.createHud();
     if (this.duo) {
       this.duo.onRaceMessage = (message) => this.receive(message);
@@ -134,6 +139,9 @@ export class RaceScene extends Phaser.Scene {
       if (event.repeat) return;
       this.toggleSound();
       this.pauseMenu?.showSound(this.muted);
+    });
+    this.input.keyboard!.on('keydown-C', (event: KeyboardEvent) => {
+      if (!event.repeat) this.view.inside = this.inside = !this.inside;
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
     if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
@@ -203,6 +211,8 @@ export class RaceScene extends Phaser.Scene {
     if (progress.finishMs === null) this.audio?.setEngine(speed / stats.maxSpeed, throttle);
     this.box.update(speed / stats.maxSpeed, throttle, Math.min(delta / 1000, 0.1));
     this.meter(speed * 0.45, this.box);
+    this.meterLayer.setVisible(!this.view.inside);
+    this.view.setDash({ kmh: speed * 0.45, rpm: this.box.rpm, gear: this.box.gear + 1 });
   }
 
   /** Flammes aux échappements quand une voiture lâche les gaz ou freine à bonne allure. */
@@ -267,9 +277,20 @@ export class RaceScene extends Phaser.Scene {
   private computerInput(r: Racer, line?: Line): DriveInput {
     const from = fromStart(this.track, nearestOnTrack(this.track, r.state).progress * trackLength(this.track));
     const reach = pitReach(this.track);
-    if (!r.pitting && !r.pit.done && r.progress.laps + 1 >= r.pitLap && from > -reach - 250 && from < -reach) r.pitting = true;
+    if (!r.pitting && !r.pit.done && r.progress.laps + 1 >= r.pitLap && from > -reach - 250 && from < -reach) {
+      r.pitting = true;
+      r.pitBox = this.freeBox(r);
+    }
     if (from > reach || from < -reach - 300) r.pitting = false;
     return r.pitting ? pitInput(this.track, r.state, r.stats, r.pitBox, r.pit.done) : aiInput(this.track, r.state, r.stats, r.skill, line);
+  }
+
+  /** Emplacement prévu, ou le plus proche qui n'est ni occupé ni visé par une autre voiture. */
+  private freeBox(r: Racer): number {
+    const taken = this.racers.filter((o) => o !== r && (o.pitting || o.pit.startMs !== null) && !o.pit.done)
+      .map((o) => boxAt(this.track, o.pit.startMs === null ? o.pitBox : pitZone(this.track, o.state).from).from);
+    const boxes = Array.from({ length: 8 }, (_, i) => (i - 4) * 76 + 38).filter((box) => !taken.includes(box));
+    return boxes.reduce((a, b) => (Math.abs(b - r.pitBox) < Math.abs(a - r.pitBox) ? b : a), boxes[0] ?? r.pitBox);
   }
 
   /** Ligne de la voiture i dans le trafic. Les voitures aux stands ne gênent personne. */
@@ -484,7 +505,10 @@ export class RaceScene extends Phaser.Scene {
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
     this.dots = this.add.graphics().setScrollFactor(0).setDepth(11);
     this.box = new Gearbox(ENGINES[this.save.setup.model]);
+    const others = new Set(this.children.list);
     this.meter = createSpeedometer(this, this.save.setup.model);
+    const pieces = this.children.list.filter((o) => !others.has(o)) as Phaser.GameObjects.Image[];
+    this.meterLayer = this.add.container(0, 0, pieces.sort((a, b) => a.depth - b.depth)).setDepth(10);
   }
 
   private toMap(p: Point): Phaser.Math.Vector2 {

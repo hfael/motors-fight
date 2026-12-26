@@ -74,6 +74,9 @@ export const MONOPLACE = {
   exhausts: [new THREE.Vector3(-17.2, 8.3, 2.5), new THREE.Vector3(-17.2, 8.3, -2.5)],
 };
 
+/** Montant central de l'arceau. À part, car la vue du pilote le masque. */
+export const haloStrut = (): THREE.BufferGeometry => tube([5, 12.8, 0], [6.4, 8.6, 0], 0.32);
+
 /** Monoplace des années 2000 : museau haut, pontons creusés, boîte à air et roues découvertes. */
 export function monoplaceParts(livery: string, kit: string): Record<'paint' | 'accent' | 'black' | 'steel' | 'tail', THREE.BufferGeometry[]> {
   const [front, rear] = MONOPLACE.axles;
@@ -113,7 +116,7 @@ export function monoplaceParts(livery: string, kit: string): Record<'paint' | 'a
         ...both((side) => box(3, 2.4, 0.2, 13, 3.4, side * 4.6, 0.1)),
         ...both((side) => box(3.6, 0.2, 2.6, 23, 5.2, side * 8.6, 0.3)),
       ] : []),
-      ...(level >= 3 ? [new THREE.TubeGeometry(halo, 40, 0.36, 8), tube([5, 12.8, 0], [6.4, 8.6, 0], 0.32)] : []),
+      ...(level >= 3 ? [new THREE.TubeGeometry(halo, 40, 0.36, 8)] : []),
       ...(level >= 4 ? [wing(3, 10, -14, 9.4, 0.25), ...both((side) => box(6, 3.4, 0.2, -11, 3.6, side * 7.4, -0.1))] : []),
       // Fond plat, cockpit, boîte à air et entrées des pontons.
       box(33, 0.5, 15, -4, 1.7, 0),
