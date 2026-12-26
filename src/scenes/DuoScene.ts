@@ -8,6 +8,7 @@ import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
+import { TOUCH } from '../ui/touch';
 
 /** Salon du duo : invitation, attente de l'ami, puis choix du circuit par l'hôte. */
 export class DuoScene extends Phaser.Scene {
@@ -46,7 +47,10 @@ export class DuoScene extends Phaser.Scene {
       const url = `${location.origin}${location.pathname}?duo=${code}`;
       this.show('Envoyez ce lien à votre ami, et gardez cette page ouverte.');
       this.add.text(640, 330, url, { fontFamily: 'monospace', fontSize: '22px', color: '#ffd166' }).setOrigin(0.5);
-      const copy = textButton(this, 640, 410, 'Copier le lien', () => {
+      const send = TOUCH && 'share' in navigator;
+      const copy = textButton(this, 640, 410, send ? 'Envoyer le lien' : 'Copier le lien', () => {
+        // Le partage du téléphone. L'annuler n'est pas une erreur.
+        if (send) return void navigator.share({ title: 'Motors Fight', url }).catch(() => {});
         navigator.clipboard.writeText(url).then(
           () => copy.setText('Lien copié'),
           () => copy.setText('Copie impossible, recopiez-le'),
@@ -101,7 +105,7 @@ export class DuoScene extends Phaser.Scene {
         textButton(this, 760 + (i % 3) * 200, 420 + Math.floor(i / 3) * 62, track.name, () => {
           session.link.send({ type: 'start', trackId: track.id });
           this.scene.start('race', { trackId: track.id, duo: true });
-        }).setFontSize(20).setPadding(12, 9);
+        }).setFontSize(20).setPadding(12, TOUCH ? 15 : 9);
       });
     }
     textButton(this, 800, 620, 'Garage', () => this.scene.start('garage', { back: 'duo' }));

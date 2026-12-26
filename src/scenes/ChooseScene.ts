@@ -6,6 +6,7 @@ import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
+import { TOUCH } from '../ui/touch';
 
 /** Choix de la voiture, juste avant une course en solo. */
 export class ChooseScene extends Phaser.Scene {
@@ -38,7 +39,7 @@ export class ChooseScene extends Phaser.Scene {
     const track = TRACKS.find((t) => t.id === this.trackId);
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
     this.add.text(60, 40, track?.name ?? '', { ...style, fontSize: '48px' });
-    this.add.text(960, 230, 'Choisissez votre voiture', { ...style, fontSize: '32px' }).setOrigin(0.5);
+    this.add.text(960, TOUCH ? 205 : 230, 'Choisissez votre voiture', { ...style, fontSize: '32px' }).setOrigin(0.5);
     modelPicker(this, 960, 310, save, (model) => {
       writeSave(setAppearance(save, { model }));
       this.draw();

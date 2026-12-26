@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DAY, type Mood } from './mood';
+import { PixelBudget, QUALITY } from './quality';
 
 /** Image 3D plein écran, placée sous l'interface dessinée par Phaser. */
 let renderer: THREE.WebGLRenderer | null = null;
+const finest = Math.min(window.devicePixelRatio, QUALITY.pixels);
+const budget = new PixelBudget(finest, QUALITY.fewestPixels);
 
 function getRenderer(): THREE.WebGLRenderer {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(finest);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
@@ -72,6 +75,8 @@ export function openAir(mood: Mood = DAY): THREE.Texture {
 export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
   const r = getRenderer();
   const { innerWidth: w, innerHeight: h } = window;
+  const pixels = budget.tick(performance.now());
+  if (pixels !== null) r.setPixelRatio(pixels);
   const size = r.getSize(new THREE.Vector2());
   if (size.x !== w || size.y !== h) r.setSize(w, h);
   if (camera.aspect !== w / h) {
@@ -97,6 +102,9 @@ export function filmStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t
   r.setRenderTarget(null);
   r.shadowMap.autoUpdate = shadows;
 }
+
+/** Vrai quand l'appareil peine malgré une image moins fine. */
+export const strained = (): boolean => budget.strained;
 
 export function hideStage(): void {
   if (renderer) renderer.domElement.style.display = 'none';

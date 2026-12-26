@@ -23,7 +23,9 @@ import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
 import { openPauseMenu } from '../ui/pauseMenu';
 import { createSpeedometer } from '../ui/speedometer';
+import { HEIGHT, WIDTH } from '../ui/sharp';
 import { textButton } from '../ui/textButton';
+import { TOUCH, TouchControls, upright } from '../ui/touch';
 import { Voice } from '../ui/voice';
 
 interface Racer {
@@ -75,7 +77,8 @@ const OPPONENTS: { name: string; skill: number; look: Partial<CarSetup> }[] = [
 /** Voitures au départ, et case du joueur : la dernière, pour que personne ne cache sa vue au départ. */
 const GRID = 12;
 const PLAYER_SLOT = 11;
-const MAP = { x: 1050, y: 510, width: 200, height: 180 };
+/** Sur téléphone, le bas de l'écran est pour les pouces : le plan monte sous les boutons. */
+const MAP = TOUCH ? { x: 1096, y: 100, width: 150, height: 135 } : { x: 1050, y: 510, width: 200, height: 180 };
 
 export class RaceScene extends Phaser.Scene {
   private track!: Track;
@@ -103,6 +106,8 @@ export class RaceScene extends Phaser.Scene {
   private inside = false;
   /** Menu pause ouvert, ou null. */
   private pauseMenu: ReturnType<typeof openPauseMenu> | null = null;
+  /** Volant et pédales à l'écran, sur téléphone seulement. */
+  private touch: TouchControls | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
@@ -142,6 +147,8 @@ export class RaceScene extends Phaser.Scene {
       this.duo.onRaceMessage = (message) => this.receive(message);
       this.duo.onClosed = () => this.friendLeft();
     }
+    this.touch = TOUCH ? new TouchControls() : null;
+    this.placeMeter();
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
     this.input.keyboard!.on('keydown-M', (event: KeyboardEvent) => {
       if (event.repeat) return;
@@ -157,14 +164,19 @@ export class RaceScene extends Phaser.Scene {
     this.commentator = new Commentator(this.track.name, this.track.laps);
     this.voice = new Voice((talking) => this.audio?.setQuiet(talking));
     this.input.keyboard!.on('keydown-V', (event: KeyboardEvent) => {
-      if (event.repeat) return;
-      this.silent = !this.silent;
-      this.voice.stop();
-      this.subtitle.setText(this.silent ? 'Commentateur coupé' : 'Commentateur de retour');
-      this.subtitleUntil = this.time.now + 1800;
+      if (!event.repeat) this.toggleCommentator();
     });
+    // Un appel ou un autre onglet : la course attend le retour du joueur.
+    const hidden = () => {
+      if (!this.pauseMenu && !this.duo?.open) this.togglePause();
+    };
+    this.game.events.on('hidden', hidden);
+    this.scale.on('resize', this.placeMeter, this);
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
+      this.game.events.off('hidden', hidden);
+      this.scale.off('resize', this.placeMeter, this);
+      this.touch?.dispose();
       this.voice.dispose();
       this.audio?.stop();
       this.view.dispose();
@@ -177,8 +189,31 @@ export class RaceScene extends Phaser.Scene {
       } else this.togglePause();
     };
     this.input.keyboard!.on('keydown-ESC', pauseKey).on('keydown-P', pauseKey);
-    textButton(this, 1216, 36, 'Pause', () => this.togglePause()).setFontSize(20).setPadding(16, 8).setScrollFactor(0).setDepth(12);
-    textButton(this, 1108, 36, 'Vue (C)', () => this.changeView()).setFontSize(20).setPadding(16, 8).setScrollFactor(0).setDepth(12);
+    const pause = textButton(this, TOUCH ? 1186 : 1216, 36, 'Pause', () => this.togglePause());
+    const view = textButton(this, TOUCH ? 1030 : 1108, 36, TOUCH ? 'Vue' : 'Vue (C)', () => this.changeView());
+    for (const button of [pause, view]) {
+      button.setScrollFactor(0).setDepth(12);
+      if (TOUCH) button.setFontSize(28).setPadding(28, 16).setY(46);
+      else button.setFontSize(20).setPadding(16, 8);
+    }
+  }
+
+  /** Sur téléphone, le compteur se range à droite du volant, plus petit. */
+  private placeMeter(): void {
+    if (!this.touch) return;
+    const shown = Math.min(window.innerWidth / WIDTH, window.innerHeight / HEIGHT);
+    const left = (window.innerWidth - WIDTH * shown) / 2;
+    const size = 0.62;
+    // Le compteur est dessiné à 20 du bord gauche, posé à 704 du haut.
+    this.meterLayer.setScale(size).setPosition((this.touch.wheelEdge - left) / shown + 24 - 20 * size, 704 * (1 - size));
+  }
+
+  private toggleCommentator(): boolean {
+    this.silent = !this.silent;
+    this.voice.stop();
+    this.subtitle.setText(this.silent ? 'Commentateur coupé' : 'Commentateur de retour');
+    this.subtitleUntil = this.time.now + 1800;
+    return this.silent;
   }
 
   /** Passe de derrière la voiture à la place du pilote, et inversement. */
@@ -204,10 +239,11 @@ export class RaceScene extends Phaser.Scene {
       this.audio?.stop();
       this.voice.stop();
     }
-    this.pauseMenu = openPauseMenu(this, this.muted, {
+    this.pauseMenu = openPauseMenu(this, { muted: this.muted, silent: this.silent }, {
       resume: () => this.closePause(),
       restart: this.duo?.open ? undefined : () => this.scene.restart({ trackId: this.track.id }),
       toggleSound: () => this.toggleSound(),
+      toggleCommentator: () => this.toggleCommentator(),
       quit: () => this.quit(),
     });
   }
@@ -218,6 +254,8 @@ export class RaceScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (upright() && !this.pauseMenu && !this.duo?.open) this.togglePause();
+    this.touch?.show(!this.pauseMenu && !this.over);
     if (this.pauseMenu && !this.duo?.open) {
       // Image figée, mais redessinée pour suivre la taille de la fenêtre.
       this.view.redraw();
@@ -372,10 +410,11 @@ export class RaceScene extends Phaser.Scene {
     const k = this.keys;
     const left = k.LEFT.isDown || k.Q.isDown || k.A.isDown;
     const right = k.RIGHT.isDown || k.D.isDown;
+    const thumbs = this.touch?.input;
     return {
-      throttle: k.UP.isDown || k.Z.isDown || k.W.isDown ? 1 : 0,
-      brake: k.DOWN.isDown || k.S.isDown ? 1 : 0,
-      steer: Number(right) - Number(left),
+      throttle: k.UP.isDown || k.Z.isDown || k.W.isDown ? 1 : (thumbs?.throttle ?? 0),
+      brake: k.DOWN.isDown || k.S.isDown ? 1 : (thumbs?.brake ?? 0),
+      steer: Number(right) - Number(left) || (thumbs?.steer ?? 0),
     };
   }
 
@@ -531,7 +570,7 @@ export class RaceScene extends Phaser.Scene {
     this.hud = this.add.text(24, 20, '', { ...style, fontSize: '26px', lineSpacing: 6 }).setScrollFactor(0).setDepth(10);
     this.message = this.add.text(640, 220, '', { ...style, fontSize: '110px', fontStyle: 'bold' }).setOrigin(0.5).setScrollFactor(0).setDepth(10);
     this.warning = this.add
-      .text(640, 120, '', { ...style, fontSize: '32px', color: '#ffd166' })
+      .text(640, TOUCH ? 138 : 120, '', { ...style, fontSize: '32px', color: '#ffd166' })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(10);
@@ -542,13 +581,13 @@ export class RaceScene extends Phaser.Scene {
       .setDepth(10);
     this.lapNoteUntil = 0;
     this.pitNote = this.add
-      .text(698, 622, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 580 } })
+      .text(TOUCH ? 640 : 698, TOUCH ? 92 : 622, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 580 } })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(10);
     this.subtitle = this.add
-      .text(698, 712, '', { fontFamily: 'sans-serif', color: '#ffffff', fontSize: '18px', align: 'center', backgroundColor: '#0c0f14cc', padding: { x: 12, y: 5 }, wordWrap: { width: 580 } })
-      .setOrigin(0.5, 1)
+      .text(TOUCH ? 640 : 698, TOUCH ? 12 : 712, '', { fontFamily: 'sans-serif', color: '#ffffff', fontSize: TOUCH ? '22px' : '18px', align: 'center', backgroundColor: '#0c0f14cc', padding: { x: 12, y: 5 }, wordWrap: { width: 580 } })
+      .setOrigin(0.5, TOUCH ? 0 : 1)
       .setScrollFactor(0)
       .setDepth(22);
     this.subtitleUntil = 0;
