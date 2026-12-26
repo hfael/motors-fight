@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { aiInput } from '../core/ai';
 import { keepInside } from '../core/barriers';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
+import { ENGINES } from '../core/engines';
+import { Gearbox } from '../core/gearbox';
 import { raceReward } from '../core/garage';
 import { unlockRewards } from '../core/rewards';
 import { stepCar } from '../core/physics';
@@ -15,6 +17,7 @@ import type { DuoMessage, DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
 import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
+import { createSpeedometer } from '../ui/speedometer';
 import { textButton } from '../ui/textButton';
 
 interface Racer {
@@ -68,6 +71,8 @@ export class RaceScene extends Phaser.Scene {
   private lapNote!: Phaser.GameObjects.Text;
   private lapNoteUntil = 0;
   private dots!: Phaser.GameObjects.Graphics;
+  private box!: Gearbox;
+  private meter!: ReturnType<typeof createSpeedometer>;
 
   constructor() {
     super('race');
@@ -117,10 +122,12 @@ export class RaceScene extends Phaser.Scene {
     }
     this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1));
     this.updateHud();
-    if (this.racers[0].progress.finishMs === null) {
-      const { state, stats } = this.racers[0];
-      this.audio?.setEngine(Math.hypot(state.vx, state.vy) / stats.maxSpeed, this.playerInput().throttle);
-    }
+    const { state, stats, progress } = this.racers[0];
+    const speed = Math.hypot(state.vx, state.vy);
+    const throttle = progress.finishMs === null ? this.playerInput().throttle : 0;
+    if (progress.finishMs === null) this.audio?.setEngine(speed / stats.maxSpeed, throttle);
+    this.box.update(speed / stats.maxSpeed, throttle, Math.min(delta / 1000, 0.1));
+    this.meter(speed * 0.45, this.box);
   }
 
   private step(): void {
@@ -323,6 +330,8 @@ export class RaceScene extends Phaser.Scene {
     map.fillStyle(0x14171c, 0.6).fillRoundedRect(MAP.x - 14, MAP.y - 14, MAP.width + 28, MAP.height + 28, 8);
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
     this.dots = this.add.graphics().setScrollFactor(0).setDepth(11);
+    this.box = new Gearbox(ENGINES[this.save.setup.model]);
+    this.meter = createSpeedometer(this, this.save.setup.model);
   }
 
   private toMap(p: Point): Phaser.Math.Vector2 {
@@ -335,7 +344,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private updateHud(): void {
-    const { progress, state } = this.racers[0];
+    const { progress } = this.racers[0];
     const position = this.officialPosition ?? ranking(this.racers.map((r) => r.progress)).indexOf(0) + 1;
     const lap = Math.min(progress.laps + 1, this.track.laps);
     const time = progress.finishMs ?? Math.max(0, this.clockMs);
@@ -343,7 +352,6 @@ export class RaceScene extends Phaser.Scene {
       `Position ${position}/${this.racers.length}`,
       `Tour ${lap}/${this.track.laps}`,
       formatTime(time),
-      `${Math.round(Math.hypot(state.vx, state.vy) * 0.45)} km/h`,
     ]);
     if (this.clockMs < 0) this.message.setText(String(Math.ceil(-this.clockMs / 1000)));
     else this.message.setText(this.clockMs < 800 ? 'Partez !' : '');

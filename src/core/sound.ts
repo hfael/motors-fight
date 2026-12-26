@@ -1,6 +1,7 @@
 import { renderFlutter, renderPop } from './effects';
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES, type EngineProfile } from './engines';
+import { clamp01, Gearbox } from './gearbox';
 import type { CarModel } from './types';
 
 /** Volume général, modéré. */
@@ -9,23 +10,12 @@ const MASTER_VOLUME = 0.4;
 /** Régimes des boucles fabriquées, du ralenti (0) au maximum (1). Entre deux, on passe en fondu. */
 const LOOP_STEPS: readonly number[] = [0, 0.2, 0.45, 0.74, 1];
 
-/** On rétrograde sous cette fraction de la vitesse maximale du rapport inférieur. */
-const DOWNSHIFT_AT = 0.75;
-/**
- * Le moteur entendu suit la vitesse avec un léger retard, pour que tous les rapports s'entendent :
- * environ 5 s pour les monter tous (climbRate), 2 s pour redescendre.
- */
-const FALL_RATE = 0.5;
-
 /** Moteur : part du volume au ralenti. */
 const IDLE_VOLUME = 0.3;
 
 /** Durées en secondes : montée d'un son, lissage des réglages. */
 const ATTACK = 0.006;
 const SMOOTHING = 0.05;
-const MIN_SHIFT_GAP = 0.4;
-/** Durée du coup de gaz donné en rétrogradant. */
-const BLIP_TIME = 0.16;
 /** Temps que met le turbo à se charger. */
 const TURBO_LAG = 0.6;
 /** Écarts minimaux entre deux chocs, et entre deux lâchers de gaz. */
@@ -51,21 +41,12 @@ interface Engine {
   hissGain: GainNode;
   whistleGain: GainNode;
   whineGain: GainNode;
-  gear: number;
-  shiftedAt: number;
-  downshift: boolean;
+  box: Gearbox;
   /** Accélérateur ouvert au moins une fois depuis le dernier lâcher. */
   loaded: boolean;
-  /** Vitesse entendue, en retard sur la vraie. */
-  speed: number;
   /** Charge du turbo, de 0 à 1. */
   boost: number;
   updatedAt: number;
-}
-
-/** Ramène une valeur entre 0 et 1. Une valeur invalide (NaN) devient 0. */
-function clamp01(value: number): number {
-  return value > 0 ? Math.min(value, 1) : 0;
 }
 
 /** Part de la boucle i à ce régime, de 0 à 1. Deux boucles voisines se partagent le son. */
@@ -118,26 +99,17 @@ export class GameSound {
 
   /** À appeler à chaque image. Démarre le moteur s'il est coupé, y compris après stop(). */
   setEngine(speedRatio: number, throttle: number): void {
-    const target = clamp01(speedRatio);
     const gas = clamp01(throttle);
     const now = this.ctx.currentTime;
     const engine = (this.engine ??= this.startEngine());
-    const { profile } = engine;
+    const { profile, box } = engine;
     const dt = Math.min(0.1, now - engine.updatedAt);
     engine.updatedAt = now;
 
-    const climb = profile.climbRate * (1 - 0.5 * engine.speed) * dt;
-    engine.speed += Math.min(climb, Math.max(-FALL_RATE * dt, target - engine.speed));
-
-    this.changeGear(engine, gas);
-    const sinceShift = now - engine.shiftedAt;
-    const shifting = !engine.downshift && sinceShift < profile.shiftTime;
-    const blip = engine.downshift && sinceShift < BLIP_TIME;
-
-    const top = profile.gears[engine.gear] ?? 1;
-    // En première, l'embrayage patine : le régime monte avec les gaz avant la vitesse.
-    const slip = engine.gear === 0 ? profile.idleRpm + (profile.launchRpm - profile.idleRpm) * gas : profile.idleRpm;
-    const rpm = Math.min(profile.maxRpm, Math.max(slip, (engine.speed / top) * profile.maxRpm * (blip ? 1.06 : 1)));
+    const shift = box.update(speedRatio, gas, dt);
+    if (shift === 'up' && gas > 0.5) this.release(engine);
+    if (shift) this.shiftNoise(engine, gas);
+    const { rpm, shifting, blip } = box;
     const revs = rpm / profile.maxRpm;
 
     if (gas > 0.5 && revs > 0.45) engine.loaded = true;
@@ -159,8 +131,8 @@ export class GameSound {
     this.glide(engine.whistle.frequency, 2200 + 4200 * engine.boost);
     this.glide(engine.whistleGain.gain, 0.012 * boost * engine.boost);
     // Les pignons sifflent avec la vitesse de la voiture, à une hauteur qui dépend du rapport.
-    this.glide(engine.whine.frequency, 150 + 2100 * engine.speed * (1 - 0.05 * engine.gear));
-    this.glide(engine.whineGain.gain, 0.02 * profile.whine * engine.speed);
+    this.glide(engine.whine.frequency, 150 + 2100 * box.speed * (1 - 0.05 * box.gear));
+    this.glide(engine.whineGain.gain, 0.02 * profile.whine * box.speed);
   }
 
   /** Bip du compte à rebours, plus aigu et plus long au départ. */
@@ -279,28 +251,8 @@ export class GameSound {
 
     return {
       profile, loops, hiss, whistle, whine, filter, gain, hissFilter, hissGain, whistleGain, whineGain,
-      gear: 0, shiftedAt: -Infinity, downshift: false, loaded: false, speed: 0, boost: 0, updatedAt: ctx.currentTime,
+      box: new Gearbox(profile), loaded: false, boost: 0, updatedAt: ctx.currentTime,
     };
-  }
-
-  /** Boîte automatique : un rapport à la fois, avec un écart minimal pour ne pas hésiter. */
-  private changeGear(engine: Engine, gas: number): void {
-    const now = this.ctx.currentTime;
-    if (now - engine.shiftedAt < MIN_SHIFT_GAP) return;
-    const { gears } = engine.profile;
-    const lower = gears[engine.gear - 1];
-    if (engine.gear < gears.length - 1 && engine.speed > gears[engine.gear]! * 0.97) {
-      engine.gear++;
-      engine.downshift = false;
-      if (gas > 0.5) this.release(engine);
-    } else if (lower !== undefined && engine.speed < lower * DOWNSHIFT_AT) {
-      engine.gear--;
-      engine.downshift = true;
-    } else {
-      return;
-    }
-    engine.shiftedAt = now;
-    this.shiftNoise(engine, gas);
   }
 
   /** Lâcher de gaz : le turbo se vide et l'échappement pétarade, de moins en moins fort. */
@@ -349,12 +301,12 @@ export class GameSound {
     } else if (gearbox === 'dual') {
       // Presque sans coupure : un petit déclic, et l'allumage claque si on accélère.
       this.burst(now, 0.025, 0.25, 'bandpass', 2600, 1900);
-      if (gas > 0.5 && !engine.downshift) this.pop(now + 0.03, 0.55);
+      if (gas > 0.5 && !engine.box.downshift) this.pop(now + 0.03, 0.55);
     } else {
       // Un seul embrayage : à-coup dans la transmission et forte détonation.
       this.note(62, now + 0.05, 0.16, 0.6, 'sine');
       this.burst(now + 0.05, 0.05, 0.6, 'bandpass', 1000, 600);
-      if (gas > 0.5 && !engine.downshift) this.pop(now + 0.1, 0.9);
+      if (gas > 0.5 && !engine.box.downshift) this.pop(now + 0.1, 0.9);
     }
   }
 
