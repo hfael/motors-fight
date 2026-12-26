@@ -29,12 +29,19 @@ export const FIXED_LOOKS: Partial<Record<CarModel, readonly (keyof CarSetup)[]>>
   nocturne: ['color', 'spoiler', 'livery', 'kit'],
 };
 
-export const ownsCar = (save: SaveData, model: CarModel): boolean => CAR_PRICES[model] === undefined || save.unlocked.includes(`car-${model}`);
+/** Pendant les essais, toutes les voitures sont ouvertes. Remettre à false pour qu'elles s'achètent. */
+const ALL_CARS_OPEN = true;
+
+/** Voiture gratuite ou achetée. */
+export const hasBought = (save: SaveData, model: CarModel): boolean => CAR_PRICES[model] === undefined || save.unlocked.includes(`car-${model}`);
+
+/** Voiture que le joueur peut conduire. */
+export const ownsCar = (save: SaveData, model: CarModel): boolean => ALL_CARS_OPEN || hasBought(save, model);
 
 /** Achète une voiture et la choisit. Rend une nouvelle sauvegarde, ou null si c'est impossible. */
 export function buyCar(save: SaveData, model: CarModel): SaveData | null {
   const price = CAR_PRICES[model];
-  if (price === undefined || ownsCar(save, model) || save.money < price) return null;
+  if (price === undefined || hasBought(save, model) || save.money < price) return null;
   return { ...save, money: save.money - price, unlocked: [...save.unlocked, `car-${model}`], setup: { ...save.setup, model } };
 }
 
