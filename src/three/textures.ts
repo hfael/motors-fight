@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+
+type Painter = (c: CanvasRenderingContext2D, w: number, h: number) => void;
+
+export function paint(w: number, h: number, painter: Painter): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  painter(canvas.getContext('2d')!, w, h);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+type Photo = 'sky' | 'grass' | 'asphalt';
+const photos = new Map<Photo, THREE.Texture>();
+
+/** Image de public/textures, chargée une seule fois. Elle est noire tant qu'elle n'est pas arrivée. */
+export function photo(name: Photo): THREE.Texture {
+  let texture = photos.get(name);
+  if (!texture) {
+    texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    photos.set(name, texture);
+  }
+  return texture;
+}
+
+/** À appeler à l'ouverture du jeu, pour que les images soient là au départ de la première course. */
+export function preloadPhotos(): void {
+  for (const name of ['sky', 'grass', 'asphalt'] as const) photo(name);
+}
+
+/** Grain aléatoire autour d'une couleur, pour l'herbe, le sable ou le bitume. */
+function grain(c: CanvasRenderingContext2D, w: number, h: number, base: string, dark: string, light: string, count: number): void {
+  c.fillStyle = base;
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < count; i++) {
+    c.fillStyle = i % 2 ? dark : light;
+    const s = 1 + Math.random() * 2.5;
+    c.fillRect(Math.random() * w, Math.random() * h, s, s);
+  }
+}
+
+export const gravel = () => paint(512, 512, (c, w, h) => grain(c, w, h, '#85877f', 'rgba(60,62,58,.4)', 'rgba(170,168,155,.4)', 9000));
+export const sand = () => paint(256, 256, (c, w, h) => grain(c, w, h, '#e6d2a0', 'rgba(180,150,95,.35)', 'rgba(255,245,215,.5)', 2500));
+
+export const water = () => paint(256, 256, (c, w, h) => {
+  c.fillStyle = '#2b7fa6';
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 160; i++) {
+    c.fillStyle = i % 3 ? 'rgba(20,90,130,.35)' : 'rgba(190,230,240,.3)';
+    c.fillRect(Math.random() * w, Math.random() * h, 12 + Math.random() * 34, 1.5);
+  }
+});
+
+/** Traces de gomme et lignes blanches de bord, posées sur le bitume. u = travers, v = longueur. */
+export const roadMarks = () => paint(512, 256, (c, w, h) => {
+  for (const [x, width, alpha] of [[0.36, 0.13, 0.22], [0.64, 0.13, 0.22], [0.5, 0.42, 0.1]]) {
+    const g = c.createLinearGradient((x - width) * w, 0, (x + width) * w, 0);
+    g.addColorStop(0, 'rgba(15,15,17,0)');
+    g.addColorStop(0.5, `rgba(15,15,17,${alpha * 2})`);
+    g.addColorStop(1, 'rgba(15,15,17,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }
+  c.fillStyle = '#f2f2ee';
+  c.fillRect(w * 0.012, 0, w * 0.02, h);
+  c.fillRect(w * 0.968, 0, w * 0.02, h);
+});
+
+/** Dégagement du Paul-Ricard : bandes bleues le long de la piste, puis rouges près des glissières. */
+export const runoff = () => paint(512, 256, (c, w, h) => {
+  const stripes = 13;
+  const size = w / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const red = i >= 9;
+    c.fillStyle = i % 2 ? '#3d4146' : red ? '#c23b30' : '#2f86c1';
+    c.fillRect(i * size, 0, size + 1, h);
+  }
+  for (let i = 0; i < 5000; i++) {
+    c.fillStyle = i % 2 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.1)';
+    c.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+});
+
+export const checker = () => paint(256, 64, (c, w, h) => {
+  const s = h / 4;
+  for (let y = 0; y < 4; y++) for (let x = 0; x < w / s; x++) {
+    c.fillStyle = (x + y) % 2 ? '#f5f5f5' : '#111';
+    c.fillRect(x * s, y * s, s, s);
+  }
+});
+
+export const banner = (text: string) => paint(1024, 128, (c, w, h) => {
+  c.fillStyle = '#c62828';
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = '#fff';
+  c.font = '900 italic 92px sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, w / 2, h / 2 + 6);
+});

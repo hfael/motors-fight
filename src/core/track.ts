@@ -1,4 +1,4 @@
-import type { Point, Track } from './types';
+import type { CarState, Point, Track } from './types';
 
 const POINTS_PER_SECTION = 12;
 
@@ -42,6 +42,31 @@ export const TRACKS: Track[] = [
       [1050, 950], [700, 600], [1100, 320], [1800, 400], [2050, 900],
       [2000, 1500], [2400, 1800], [2750, 1450], [2700, 800], [3100, 420],
       [3550, 750], [3600, 1500], [3450, 2250], [2900, 2580], [2200, 2620],
+    ]),
+  },
+  {
+    id: 'provence',
+    name: 'Provence',
+    laps: 3,
+    roadWidth: 200,
+    centerline: smoothLoop([
+      [1500, 2600], [2200, 2570], [3000, 2600], [3550, 2350], [3600, 1800],
+      [3150, 1500], [2600, 1650], [2100, 1450], [2250, 1000], [2900, 900],
+      [3450, 600], [3000, 320], [2100, 380], [1300, 350], [600, 500],
+      [420, 1100], [900, 1400], [1000, 1850], [450, 2150], [700, 2550],
+    ]),
+  },
+  {
+    id: 'montagne',
+    name: 'Montagne',
+    laps: 3,
+    roadWidth: 170,
+    centerline: smoothLoop([
+      [1100, 2640], [1900, 2560], [2130, 2150], [1500, 1960], [930, 1800],
+      [950, 1370], [1600, 1300], [2350, 1400], [2700, 1800], [2750, 2350],
+      [3250, 2600], [3650, 2200], [3500, 1600], [3150, 1200], [3500, 750],
+      [3300, 350], [2600, 400], [2100, 800], [1500, 700], [900, 380],
+      [400, 700], [380, 1500], [330, 2250], [560, 2600],
     ]),
   },
 ];
@@ -94,6 +119,31 @@ export function nearestOnTrack(track: Track, p: Point): { distance: number; prog
     }
   }
   return { distance, progress: (along / length) % 1 };
+}
+
+/** Largeur de la zone de dégagement, entre la route et les glissières. */
+export const RUNOFF = 130;
+
+/** Retient une voiture dans les glissières. Rend la voiture inchangée si elle est à l'intérieur. */
+export function keepInside(track: Track, car: CarState): { car: CarState; impact: number } {
+  const { distance, progress } = nearestOnTrack(track, car);
+  const limit = track.roadWidth / 2 + RUNOFF - 14;
+  if (distance <= limit) return { car, impact: 0 };
+  const center = pointAlong(track, progress * trackLength(track));
+  const nx = (car.x - center.x) / distance;
+  const ny = (car.y - center.y) / distance;
+  const outward = Math.max(0, car.vx * nx + car.vy * ny);
+  return {
+    // La voiture glisse le long de la glissière : seule la vitesse vers l'extérieur est perdue, avec un petit rebond.
+    car: {
+      ...car,
+      x: center.x + nx * limit,
+      y: center.y + ny * limit,
+      vx: car.vx - nx * outward * 1.3,
+      vy: car.vy - ny * outward * 1.3,
+    },
+    impact: outward,
+  };
 }
 
 /** Point de la ligne centrale à une distance donnée du départ. */

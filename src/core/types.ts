@@ -1,14 +1,22 @@
 /** Types partagés par tout le jeu. Prévenir l'équipe avant de les modifier. */
 
 export type UpgradeKind = 'engine' | 'tires' | 'brakes';
+/** Silhouettes inspirées de voitures connues, sous des noms inventés. */
+export type CarModel = 'kurve' | 'rossa' | 'toro' | 'apex';
+export type Livery = 'none' | 'stripes' | 'bicolor' | 'racing';
+export type BodyKit = 'none' | 'street' | 'race';
 export type WheelStyle = 'classic' | 'sport' | 'star';
 export type SpoilerStyle = 'none' | 'small' | 'large';
 
 /** Ce que le joueur choisit au garage. Les niveaux vont de 0 à MAX_UPGRADE_LEVEL. */
 export interface CarSetup {
+  /** Change l'allure de la voiture, pas ses performances. */
+  model: CarModel;
   color: number;
   wheels: WheelStyle;
   spoiler: SpoilerStyle;
+  livery: Livery;
+  kit: BodyKit;
   upgrades: Record<UpgradeKind, number>;
 }
 
@@ -38,6 +46,8 @@ export interface CarState {
   heading: number;
   vx: number;
   vy: number;
+  /** Vitesse de rotation en radians par seconde, 0 si absente. */
+  turn?: number;
 }
 
 export interface Point {
@@ -69,4 +79,6 @@ export interface SaveData {
   setup: CarSetup;
   /** Meilleur tour par identifiant de circuit, en millisecondes. */
   bestLaps: Record<string, number>;
+  /** Éléments gagnés en course, voir rewards.ts. */
+  unlocked: string[];
 }

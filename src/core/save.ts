@@ -1,17 +1,19 @@
-import { DEFAULT_SETUP } from './car';
+import { completeSetup, DEFAULT_SETUP } from './car';
 import type { SaveData } from './types';
 
 const KEY = 'motors-fight.save';
 
 export function newSave(): SaveData {
-  return { version: 1, money: 0, setup: structuredClone(DEFAULT_SETUP), bestLaps: {} };
+  return { version: 1, money: 0, setup: structuredClone(DEFAULT_SETUP), bestLaps: {}, unlocked: [] };
 }
 
 export function loadSave(storage?: Storage): SaveData {
   try {
     // localStorage peut lever une erreur dès sa lecture si le navigateur le bloque.
     const data = JSON.parse((storage ?? localStorage).getItem(KEY) ?? 'null');
-    return data?.version === 1 ? (data as SaveData) : newSave();
+    if (data?.version !== 1) return newSave();
+    // Les anciennes sauvegardes n'ont pas tous les champs.
+    return { ...newSave(), ...data, setup: completeSetup(data.setup ?? {}) } as SaveData;
   } catch {
     return newSave();
   }

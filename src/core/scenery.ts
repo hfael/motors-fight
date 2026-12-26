@@ -1,9 +1,9 @@
-import { nearestOnTrack, pointAlong, trackLength } from './track';
+import { nearestOnTrack, pointAlong, RUNOFF, trackLength } from './track';
 import type { Point, Track } from './types';
 
-export type Theme = 'coast' | 'industry';
+export type Theme = 'coast' | 'industry' | 'provence' | 'mountain';
 export type PropKind =
-  | 'palm' | 'tree' | 'bush' | 'rock' | 'house' | 'parasol' | 'boat'
+  | 'palm' | 'tree' | 'fir' | 'bush' | 'rock' | 'house' | 'parasol' | 'boat'
   | 'warehouse' | 'container' | 'tank' | 'pallet' | 'tires';
 
 export interface Prop extends Point {
@@ -21,25 +21,27 @@ export interface Curb extends Point {
 }
 
 /** Au sud de cette ligne : la plage, puis la mer. */
-export const BEACH_Y = 2650;
-export const SEA_Y = 2760;
+export const BEACH_Y = 2790;
+export const SEA_Y = 2960;
 
 /** Zone décorée : le monde et ce que la caméra peut montrer autour. */
-const AREA = { left: -500, right: 4500, top: -300, bottom: 3300 };
+const AREA = { left: -500, right: 4500, top: -500, bottom: 3700 };
 export const CURB_LENGTH = 26;
 
 /** Place occupée au sol par chaque modèle à l'échelle 1, en rayon. */
 export const RADIUS: Record<PropKind, number> = {
-  palm: 34, tree: 38, bush: 18, rock: 18, house: 75, parasol: 20, boat: 40,
+  palm: 34, tree: 38, fir: 30, bush: 18, rock: 18, house: 75, parasol: 20, boat: 40,
   warehouse: 150, container: 48, tank: 62, pallet: 18, tires: 16,
 };
 
-const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry' };
+const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry', provence: 'provence', montagne: 'mountain' };
 export const themeOf = (track: Track): Theme => themes[track.id] ?? 'coast';
 
 const COUNTS: Record<Theme, [PropKind, number][]> = {
-  coast: [['house', 14], ['boat', 9], ['parasol', 34], ['palm', 110], ['tree', 70], ['rock', 40], ['bush', 110]],
-  industry: [['warehouse', 15], ['tank', 16], ['container', 75], ['tree', 45], ['pallet', 50], ['bush', 60]],
+  coast: [['house', 14], ['boat', 12], ['parasol', 34], ['palm', 50], ['tree', 170], ['rock', 50], ['bush', 130]],
+  provence: [['house', 8], ['tree', 260], ['rock', 40], ['bush', 170]],
+  mountain: [['house', 9], ['rock', 130], ['fir', 300], ['bush', 60]],
+  industry: [['warehouse', 15], ['tank', 16], ['container', 75], ['tree', 70], ['pallet', 50], ['bush', 60]],
 };
 
 /** Hasard reproductible : le décor est le même à chaque course. */
@@ -64,6 +66,7 @@ export function placeProps(track: Track): Prop[] {
   const theme = themeOf(track);
   const random = seededRandom(track.id.length * 7919);
   const props = tireStacks(track);
+  const stand = grandstandSpot(track);
   for (const [kind, count] of COUNTS[theme]) {
     let placed = 0;
     for (let attempt = 0; attempt < count * 30 && placed < count; attempt++) {
@@ -76,7 +79,8 @@ export function placeProps(track: Track): Prop[] {
       const angle = straight ? Math.floor(random() * 4) * (Math.PI / 2) : random() * Math.PI * 2;
       const variant = Math.floor(random() * 4);
       if (!fitsGround(kind, p.y, theme)) continue;
-      if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + 35 + radius) continue;
+      if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + RUNOFF + 25 + radius) continue;
+      if (Math.hypot(p.x - stand.x, p.y - stand.y) < STAND_LENGTH / 2 + 60 + radius) continue;
       if (props.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < radius + RADIUS[o.kind] * o.scale)) continue;
       props.push({ ...p, kind, angle, scale, variant });
       placed++;
@@ -85,10 +89,18 @@ export function placeProps(track: Track): Prop[] {
   return props;
 }
 
+export const STAND_LENGTH = 460;
+
+/** Tribune à l'extérieur de la ligne de départ. L'angle est celui de la route. */
+export function grandstandSpot(track: Track): Point & { angle: number } {
+  const s = shapeAt(track, 0);
+  return { ...beside(s, -(track.roadWidth / 2 + RUNOFF + 90)), angle: s.heading };
+}
+
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Sens de la route à une distance du départ, et virage à cet endroit (positif = à droite). */
-function shapeAt(track: Track, along: number): Point & { heading: number; bend: number } {
+export function shapeAt(track: Track, along: number): Point & { heading: number; bend: number } {
   const p = pointAlong(track, along);
   const before = pointAlong(track, along - 60);
   const after = pointAlong(track, along + 60);
@@ -99,7 +111,7 @@ function shapeAt(track: Track, along: number): Point & { heading: number; bend: 
   };
 }
 
-function beside(s: Point & { heading: number }, offset: number): Point {
+export function beside(s: Point & { heading: number }, offset: number): Point {
   return { x: s.x - Math.sin(s.heading) * offset, y: s.y + Math.cos(s.heading) * offset };
 }
 
@@ -122,8 +134,8 @@ function tireStacks(track: Track): Prop[] {
   for (let along = 0; along < trackLength(track); along += 40) {
     const s = shapeAt(track, along);
     if (Math.abs(s.bend) < 0.2) continue;
-    const p = beside(s, -Math.sign(s.bend) * (track.roadWidth / 2 + 45));
-    if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + 25) continue;
+    const p = beside(s, -Math.sign(s.bend) * (track.roadWidth / 2 + RUNOFF - 4));
+    if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + RUNOFF - 12) continue;
     stacks.push({ ...p, kind: 'tires', angle: 0, scale: 1, variant: stacks.length % 2 });
   }
   return stacks;

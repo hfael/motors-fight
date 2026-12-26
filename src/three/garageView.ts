@@ -1,0 +1,50 @@
+import * as THREE from 'three';
+import type { CarSetup } from '../core/types';
+import { createCar } from './cars';
+import { addLights } from './raceView';
+import { disposeScene, renderStage } from './stage';
+
+/** Voiture qui tourne sur un plateau, dans la partie gauche de l'écran. */
+export class GarageView {
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
+  private readonly turntable = new THREE.Group();
+  private car: THREE.Group | null = null;
+
+  constructor() {
+    this.scene.background = new THREE.Color(0x181c22);
+    this.scene.fog = new THREE.Fog(0x181c22, 260, 620);
+    addLights(this.scene, 80);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(700, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.6 }));
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(44, 46, 3, 64), new THREE.MeshStandardMaterial({ color: 0x464f5b, roughness: 0.4, metalness: 0.5 }));
+    plate.position.y = 1.5;
+    floor.receiveShadow = plate.receiveShadow = true;
+    this.turntable.position.y = 3;
+    this.turntable.rotation.y = -0.6;
+    this.scene.add(floor, plate, this.turntable);
+    this.camera.position.set(0, 58, 190);
+    this.camera.lookAt(0, 8, 0);
+  }
+
+  setCar(setup: CarSetup): void {
+    if (this.car) {
+      this.turntable.remove(this.car);
+      disposeScene(new THREE.Scene().add(this.car));
+    }
+    this.car = createCar(setup);
+    this.turntable.add(this.car);
+  }
+
+  update(dt: number): void {
+    this.turntable.rotation.y += dt * 0.35;
+    const { innerWidth: w, innerHeight: h } = window;
+    this.camera.aspect = w / h;
+    // Décale l'image pour laisser la place aux réglages, à droite.
+    this.camera.setViewOffset(w, h, w * 0.25, 0, w, h);
+    renderStage(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    disposeScene(this.scene);
+  }
+}

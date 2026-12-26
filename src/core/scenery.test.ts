@@ -19,6 +19,6 @@ describe.each(TRACKS)('décor de $name', (track) => {
   it('pose des vibreurs dans les virages seulement', () => {
     const curbs = placeCurbs(track);
     expect(curbs.length).toBeGreaterThan(40);
-    expect(curbs.length).toBeLessThan(700);
+    expect(curbs.length).toBeLessThan(1100);
   });
 });

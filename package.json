@@ -10,9 +10,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "phaser": "^3.90.0"
+    "peerjs": "^1.5.5",
+    "phaser": "^3.90.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/three": "^0.188.0",
+    "eventemitter3": "^5.0.4",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
