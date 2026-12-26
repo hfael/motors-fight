@@ -368,7 +368,244 @@ function apex(scene: Phaser.Scene): Refresh {
   };
 }
 
-const METERS: Record<CarModel, (scene: Phaser.Scene) => Refresh> = { rossa, kurve, toro, apex, ronin: apex, titan: rossa, monoplace: apex, nocturne: toro };
+/** Ronin : grand compte-tours blanc cerclé de rouge, rapport au centre, et pression des turbos dans un petit cadran. */
+function ronin(scene: Phaser.Scene): Refresh {
+  const [width, height] = [348, 240];
+  const [x, y] = [LEFT, BOTTOM - height];
+  const revs: Dial = { x: 120, y: 120, r: 118, max: 9000 };
+  const boost: Dial = { x: 290, y: 62, r: 56, max: 2 };
+  const { maxRpm } = ENGINES.ronin;
+  picture(scene, 'ronin', x, y, width, height, (c) => {
+    dialBase(c, revs, ['#6b1418', '#d8323a'], ['#fbfbf9', '#d9dbdc']);
+    redZone(c, revs, maxRpm, '#d5161f');
+    ticks(c, revs, 1000, 250, '#16181b', { from: maxRpm, color: '#d5161f' });
+    numbers(c, revs, 1000, 21, 0.63, (value) => (value > maxRpm ? '#d5161f' : '#16181b'), 1000);
+    write(c, 'tr/min ×1000', revs.x, revs.y + 88, 10, '#4a4f55', 'normal');
+    disc(c, revs.x, revs.y, 45, '#0b0d10');
+    dialBase(c, boost, ['#4b5056', '#17191c'], ['#1a1d21', '#090a0c']);
+    ticks(c, boost, 0.5, 0.1, '#f1f3f5', { from: 1.5, color: '#ff4a48' });
+    numbers(c, boost, 0.5, 11, 0.58, () => '#f1f3f5');
+    write(c, 'TURBO bar', boost.x, boost.y + 40, 8.5, '#b9bfc6', 'normal');
+    c.beginPath();
+    c.roundRect(242, 140, 98, 78, 10);
+    c.fillStyle = '#0b0d10';
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = '#d8323a';
+    c.stroke();
+    write(c, 'km/h', 291, 203, 12, '#b9bfc6', 'normal');
+  });
+  const setRevs = needle(scene, 'ronin-revs', revs, x, y, '#e01b24', '#3a3f45');
+  const setBoost = needle(scene, 'ronin-boost', boost, x, y, '#ff3b30', '#565b62');
+  // Le moyeu de l'aiguille passe sous une pastille qui porte le rapport.
+  scene.add.circle(x + revs.x, y + revs.y, 34, 0x0b0d10).setScrollFactor(0).setDepth(DEPTH + 1);
+  const digit = label(scene, x + revs.x, y + revs.y, 50, '#ffffff');
+  const speed = label(scene, x + 291, y + 172, 42, '#ffffff');
+  let pressure = 0;
+  let lastRpm = 0;
+  return (kmh, rpm, gear) => {
+    // La pression monte avec le régime et retombe dès qu'il baisse.
+    const wanted = rpm >= lastRpm - 1 ? 1.7 * Math.min(1, Math.max(0, rpm / maxRpm - 0.3) / 0.45) : 0;
+    pressure += (wanted - pressure) * (wanted > pressure ? 0.05 : 0.2);
+    lastRpm = rpm;
+    setRevs(rpm);
+    setBoost(pressure);
+    digit.setText(String(gear)).setColor(rpm > maxRpm * 0.94 ? '#ff4a48' : '#ffffff');
+    speed.setText(String(Math.round(kmh)));
+  };
+}
+
+/** Titan : tachymètre de grand tourisme gradué jusqu'à 440, aluminium bouchonné, et jauge de puissance. */
+function titan(scene: Phaser.Scene): Refresh {
+  const [width, height] = [352, 244];
+  const [x, y] = [LEFT, BOTTOM - height];
+  const speed: Dial = { x: 122, y: 122, r: 120, max: 440 };
+  const power: Dial = { x: 294, y: 60, r: 56, max: 1000 };
+  const revs: Dial = { x: 294, y: 182, r: 56, max: 8000 };
+  const cream = '#f3ead6';
+  const { maxRpm } = ENGINES.titan;
+  /** Aluminium bouchonné : de petits disques brossés qui se recouvrent. */
+  const turned = (c: Ctx, { x: cx, y: cy, r }: Dial) => {
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.clip();
+    for (let py = cy - r; py < cy + r + 8; py += 8) {
+      for (let px = cx - r; px < cx + r + 8; px += 8) {
+        const shine = c.createLinearGradient(px - 6, py - 6, px + 6, py + 6);
+        shine.addColorStop(0, '#c7ccd1');
+        shine.addColorStop(0.5, '#7e858c');
+        shine.addColorStop(1, '#b3b9bf');
+        disc(c, px, py, 6, shine);
+      }
+    }
+    c.restore();
+  };
+  picture(scene, 'titan', x, y, width, height, (c) => {
+    dialBase(c, speed, ['#f5f7f8', '#7c838a'], ['#1b2634', '#0a0f17']);
+    turned(c, { ...speed, r: 48 });
+    ticks(c, speed, 40, 10, cream);
+    numbers(c, speed, 40, 14.5, 0.64, () => cream);
+    write(c, 'km/h', speed.x, speed.y + 82, 13, cream, 'normal');
+    dialBase(c, power, ['#f5f7f8', '#7c838a'], ['#1b2634', '#0a0f17']);
+    ticks(c, power, 200, 50, cream);
+    numbers(c, power, 200, 9.5, 0.58, () => cream);
+    write(c, 'ch', power.x, power.y + 38, 11, cream, 'normal');
+    dialBase(c, revs, ['#f5f7f8', '#7c838a'], ['#1b2634', '#0a0f17']);
+    redZone(c, revs, maxRpm, '#c8322b');
+    ticks(c, revs, 1000, 500, cream);
+    numbers(c, revs, 2000, 10.5, 0.58, () => cream, 1000);
+    write(c, 'tr/min ×1000', revs.x, revs.y + 38, 7.5, cream, 'normal');
+  });
+  const setSpeed = needle(scene, 'titan-speed', speed, x, y, '#e8462e', '#dfe3e6');
+  const setPower = needle(scene, 'titan-power', power, x, y, '#e8462e', '#dfe3e6');
+  const setRevs = needle(scene, 'titan-revs', revs, x, y, '#e8462e', '#dfe3e6');
+  scene.add.circle(x + speed.x, y + speed.y, 25, 0x0a0f17).setStrokeStyle(2, 0xdfe3e6).setScrollFactor(0).setDepth(DEPTH + 1);
+  const digit = label(scene, x + speed.x, y + speed.y, 36, cream);
+  let shown = 0;
+  let last = 0;
+  return (kmh, rpm, gear) => {
+    // Puissance estimée : pleine en accélérant, presque nulle dès que la voiture ralentit.
+    const wanted = kmh > last + 0.01 || (kmh > 200 && kmh > last - 0.01) ? 1000 * Math.min(1, rpm / maxRpm) ** 1.3 : 0;
+    shown += (wanted - shown) * 0.08;
+    last = kmh;
+    setSpeed(kmh);
+    setPower(shown);
+    setRevs(rpm);
+    digit.setText(String(gear));
+  };
+}
+
+/** Monoplace : écran du volant, rampe de diodes, rapport géant au centre. */
+function monoplace(scene: Phaser.Scene): Refresh {
+  const [width, height] = [330, 196];
+  const [x, y] = [LEFT, BOTTOM - height];
+  const { maxRpm } = ENGINES.monoplace;
+  const lights = 14;
+  const carbon = (c: Ctx) => {
+    for (let py = 0; py < height; py += 6) {
+      for (let px = 0; px < width; px += 6) {
+        c.fillStyle = (px + py) % 12 === 0 ? '#1d2024' : '#121417';
+        c.fillRect(px, py, 6, 6);
+      }
+    }
+  };
+  picture(scene, 'monoplace', x, y, width, height, (c) => {
+    // Volant en carbone, avec le départ de ses deux poignées.
+    c.save();
+    c.beginPath();
+    for (const [px, py] of [[30, 0], [300, 0], [330, 44], [322, 196], [286, 196], [276, 168], [54, 168], [44, 196], [8, 196], [0, 44]]) c.lineTo(px, py);
+    c.closePath();
+    c.clip();
+    carbon(c);
+    c.restore();
+    c.lineWidth = 2;
+    c.strokeStyle = '#4c525a';
+    c.stroke();
+    c.beginPath();
+    c.roundRect(44, 40, 242, 114, 8);
+    c.fillStyle = '#04070a';
+    c.fill();
+    c.strokeStyle = '#2c3238';
+    c.stroke();
+    c.fillStyle = '#1c2329';
+    c.fillRect(126, 48, 1.5, 98);
+    c.fillRect(203, 48, 1.5, 98);
+    write(c, 'KM/H', 85, 124, 12, '#7f8a94', 'normal');
+    write(c, 'TR/MIN', 245, 124, 12, '#7f8a94', 'normal');
+    // Boutons du volant.
+    for (const [px, py, color] of [[22, 66, '#d5271e'], [22, 100, '#f0c22e'], [22, 134, '#2f7fd0'], [308, 66, '#22b14c'], [308, 100, '#e8eaec'], [308, 134, '#ff7a00']] as const) {
+      disc(c, px, py, 9, '#07080a');
+      disc(c, px, py, 7, color);
+    }
+  });
+  const live = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
+  const speed = label(scene, x + 85, y + 92, 36, '#ffffff');
+  const digit = label(scene, x + 165, y + 97, 84, '#ffe100');
+  const turns = label(scene, x + 245, y + 92, 24, '#5fe3ff');
+  return (kmh, rpm, gear) => {
+    live.clear();
+    const revs = rpm / maxRpm;
+    // Au moment de changer de rapport, toute la rampe devient bleue.
+    const change = revs > 0.96;
+    for (let i = 0; i < lights; i++) {
+      const on = revs > 0.5 + (0.44 * i) / lights;
+      const color = change ? 0x3d6bff : i < 5 ? 0x25d366 : i < 10 ? 0xff2a1f : 0x3d6bff;
+      live.fillStyle(on ? color : 0x2b3036).fillCircle(x + 48 + i * 18, y + 21, 6.5);
+    }
+    speed.setText(String(Math.round(kmh)));
+    turns.setText(String(Math.round(rpm / 50) * 50));
+    digit.setText(String(gear)).setColor(change ? '#7fa0ff' : '#ffe100');
+  };
+}
+
+/** Nocturne : instruments furtifs, noir mat et lueur bleue, avec la charge de la turbine. */
+function nocturne(scene: Phaser.Scene): Refresh {
+  const [width, height] = [336, 220];
+  const [x, y] = [LEFT, BOTTOM - height];
+  const { maxRpm, idleRpm } = ENGINES.nocturne;
+  const [cx, cy] = [122, 120];
+  const steps = 40;
+  const [from, to] = [Math.PI * 0.75, Math.PI * 2.25];
+  const glow = '#58c8ff';
+  picture(scene, 'nocturne', x, y, width, height, (c) => {
+    // Plaque blindée, à facettes.
+    c.beginPath();
+    for (const [px, py] of [[44, 2], [196, 2], [222, 40], [316, 40], [334, 66], [334, 190], [306, 218], [44, 218], [2, 176], [2, 44]]) c.lineTo(px, py);
+    c.closePath();
+    const back = c.createLinearGradient(0, 0, width, height);
+    back.addColorStop(0, '#1a1c20');
+    back.addColorStop(0.5, '#0d0e11');
+    back.addColorStop(1, '#17191d');
+    c.fillStyle = back;
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = '#30353b';
+    c.stroke();
+    c.save();
+    c.shadowColor = glow;
+    c.shadowBlur = 10;
+    c.lineWidth = 1.6;
+    c.strokeStyle = glow;
+    c.beginPath();
+    c.arc(cx, cy, 72, from, to);
+    c.stroke();
+    c.restore();
+    for (let i = 0; i <= 6; i++) {
+      const a = from + ((to - from) * i * 1000) / maxRpm;
+      write(c, String(i), cx + Math.cos(a) * 60, cy + Math.sin(a) * 60, 12, i === 6 ? '#ff5148' : '#8fa3b0');
+    }
+    write(c, 'km/h', cx, 160, 12, '#8fa3b0', 'normal');
+    write(c, 'RAPPORT', 278, 58, 10, '#8fa3b0', 'normal');
+    write(c, 'TURBINE', 278, 144, 10, '#8fa3b0', 'normal');
+  });
+  const live = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
+  const speed = label(scene, x + cx, y + cy + 4, 52, '#e6f6ff');
+  const digit = label(scene, x + 278, y + 98, 60, glow);
+  const load = label(scene, x + 278, y + 184, 20, '#e6f6ff');
+  let turbine = 0;
+  return (kmh, rpm, gear) => {
+    live.clear();
+    const step = (to - from) / steps;
+    for (let i = 0; i < steps; i++) {
+      const on = (i + 0.5) / steps <= rpm / maxRpm;
+      const color = i > steps * 0.9 ? 0xff3b30 : 0x58c8ff;
+      live.lineStyle(13, on ? color : 0x262b31, on ? 1 : 0.9);
+      live.beginPath();
+      live.arc(x + cx, y + cy, 88, from + step * (i + 0.14), from + step * (i + 0.86));
+      live.strokePath();
+    }
+    // La turbine monte et redescend lentement.
+    turbine += (Math.max(0, (rpm - idleRpm) / (maxRpm - idleRpm)) - turbine) * 0.03;
+    live.fillStyle(0x262b31).fillRect(x + 232, y + 156, 92, 9);
+    live.fillStyle(turbine > 0.9 ? 0xff3b30 : 0x58c8ff).fillRect(x + 232, y + 156, 92 * Math.min(1, turbine), 9);
+    speed.setText(String(Math.round(kmh)));
+    digit.setText(String(gear));
+    load.setText(`${Math.round(turbine * 100)} %`);
+  };
+}
+
+const METERS: Record<CarModel, (scene: Phaser.Scene) => Refresh> = { rossa, kurve, toro, apex, ronin, titan, monoplace, nocturne };
 
 /** Compteur propre à chaque voiture, en bas à gauche. Rend la fonction à appeler à chaque image. */
 export function createSpeedometer(scene: Phaser.Scene, model: CarModel): (kmh: number, box: Gearbox) => void {

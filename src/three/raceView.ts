@@ -108,6 +108,11 @@ export class RaceView {
     const served = pits[0] !== undefined && pits[0].progress > 0 && pits[0].progress < 0.9;
     this.orbit += (Number(served) - this.orbit) * (1 - Math.exp(-3.5 * dt));
     this.follow(states[0], dt);
+    this.redraw();
+  }
+
+  /** Redessine sans rien faire avancer, pendant une pause. */
+  redraw(): void {
     renderStage(this.scene, this.camera);
   }
 
