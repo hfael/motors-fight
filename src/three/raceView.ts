@@ -7,6 +7,7 @@ import { createCar, PLANS } from './cars';
 import { Cockpit, type Dash } from './cockpit';
 import { Flames } from './flames';
 import { createPitCrew, type PitCrew } from './pitCrew';
+import { GiantScreens } from './screens';
 import { disposeScene, environment, filmStage, openAir, renderStage } from './stage';
 import { buildWorld } from './world';
 
@@ -75,17 +76,22 @@ export class RaceView {
   /** Vue du pilote. La caméra ressort pendant le changement de pneus, pour montrer l'équipe. */
   inside = false;
   private dash: Dash = { kmh: 0, rpm: 0, gear: 1 };
-  /** Ce que voit le rétroviseur, filmé une image sur trois. */
+  /** Ce que voit le rétroviseur, filmé une image sur quatre. */
   private readonly mirror = new THREE.PerspectiveCamera(26, 2.5 / 0.66, 4, 16000);
   private reflection: THREE.WebGLRenderTarget | null = null;
   private frame = 0;
+  private readonly screens: GiantScreens;
+  /** Voitures de la première à la dernière, pour la réalisation des écrans géants. */
+  order: number[];
   /** Regard du pilote vers la sortie du virage, en radians. */
   private glance = 0;
 
-  constructor(private readonly track: Track, private readonly setups: CarSetup[]) {
+  constructor(private readonly track: Track, private readonly setups: CarSetup[], names: string[] = []) {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
     this.sun = addLights(this.scene, 700);
+    this.order = setups.map((_, i) => i);
+    this.screens = new GiantScreens(this.scene, track, setups.map(({ color }, i) => ({ name: names[i] ?? '', color })));
     this.cars = setups.map((setup, i) => {
       // Les adversaires sont dessinés plus simplement : à douze, l'image reste fluide.
       const group = createCar(setup, i === 0 ? 1 : 0.5);
@@ -126,6 +132,10 @@ export class RaceView {
     if (this.cockpit) this.cockpit.group.visible = driving;
     const strut = this.cars[0].group.getObjectByName('halo-strut');
     if (strut) strut.visible = !driving;
+    this.screens.update(states, this.order, dt);
+    // Une image sur quatre suffit, et jamais en même temps que le rétroviseur.
+    if (this.frame % 4 === 1) this.screens.film(this.camera, this.sky);
+    this.frame++;
     this.redraw();
   }
 
@@ -158,7 +168,7 @@ export class RaceView {
     this.camera.up.set(0, 1, 0).transformDirection(group.matrixWorld);
     this.camera.lookAt(ahead.applyMatrix4(group.matrixWorld));
     this.camera.up.set(0, 1, 0);
-    if (this.reflection && this.frame++ % 3 === 0) {
+    if (this.reflection && this.frame % 4 === 3) {
       this.mirror.position.copy(new THREE.Vector3(-26, 15, 0).applyMatrix4(group.matrixWorld));
       this.mirror.lookAt(new THREE.Vector3(-126, 7, 0).applyMatrix4(group.matrixWorld));
       group.visible = false;
@@ -255,6 +265,7 @@ export class RaceView {
   dispose(): void {
     this.cockpit?.dispose();
     this.reflection?.dispose();
+    this.screens.dispose();
     disposeScene(this.scene);
   }
 }

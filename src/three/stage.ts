@@ -72,13 +72,18 @@ export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
   r.render(scene, camera);
 }
 
-/** Filme la scène vers une texture : rétroviseur ou écran géant. Les ombres de l'image principale servent telles quelles. */
-export function filmStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget): void {
+/** Filme la scène vers une texture : rétroviseur ou écran géant. Les ombres de l'image principale servent telles quelles. `over` se dessine par-dessus. */
+export function filmStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget, over?: { scene: THREE.Scene; camera: THREE.Camera }): void {
   const r = getRenderer();
   const shadows = r.shadowMap.autoUpdate;
   r.shadowMap.autoUpdate = false;
   r.setRenderTarget(target);
   r.render(scene, camera);
+  if (over) {
+    r.autoClear = false;
+    r.render(over.scene, over.camera);
+    r.autoClear = true;
+  }
   r.setRenderTarget(null);
   r.shadowMap.autoUpdate = shadows;
 }
