@@ -37,6 +37,14 @@ export interface EngineProfile {
   releaseVolume: number;
   /** Sifflement de réacteur, de 0 (aucun) à 1. */
   turbine: number;
+  /** Compresseur entraîné par le moteur : hurlement d'engrenages droits, de 0 à 1. */
+  blower?: number;
+  /** Coup sourd de la boîte quand le rapport s'enclenche, de 0 à 1. */
+  clunk?: number;
+  /** Antipatinage qui coupe l'allumage par saccades en première. */
+  tractionControl?: boolean;
+  /** Démarrage au début de la course : démarreur électrique, lanceur extérieur ou turbine. */
+  starter?: 'crank' | 'launcher' | 'turbine';
   /** Retours d'échappement au lâcher de gaz : nombre et force. */
   pops: number;
   popVolume: number;
@@ -95,19 +103,20 @@ export const ENGINES: Record<CarModel, EngineProfile> = {
     resonances: [[78, 45, 0.9], [165, 80, 1], [335, 140, 1], [610, 230, 0.7], [1150, 450, 0.45], [2400, 950, 0.25]],
     brightness: 6800, volume: 1,
     gears: [0.2, 0.34, 0.5, 0.67, 0.85, 1.04], climbRate: 0.27,
-    shiftTime: 0.09, shiftCut: 0.3, gearbox: 'dual', whine: 0.7,
+    shiftTime: 0.09, shiftCut: 0.3, gearbox: 'dual', whine: 0.95, clunk: 0.6, starter: 'crank',
     turbo: 1, release: 'flutter', releaseVolume: 1.4, turbine: 0, pops: 8, popVolume: 1.3,
   },
   /** Esprit Bugatti Veyron : W16 à quatre turbos, grondement grave et continu, énorme souffle. */
   titan: {
     idleRpm: 750, launchRpm: 3000, maxRpm: 6500,
-    cylinders: [1, 0.88, 0.95, 0.8, 1.04, 0.86, 0.98, 0.82, 1.02, 0.9, 0.93, 0.78, 1.05, 0.87, 0.96, 0.84],
+    // Deux V8 côte à côte : de loin, il gronde comme un gros V8 américain.
+    cylinders: [1.12, 0.6, 1, 0.84, 0.5, 1.06, 0.66, 0.9, 1.1, 0.64, 0.96, 0.8, 0.54, 1.08, 0.7, 0.92],
     bankDelay: 0.0006, turbulence: 0.6, drive: 1.8,
     resonances: [[58, 34, 1.1], [125, 60, 1.1], [255, 110, 1], [490, 190, 0.75], [900, 340, 0.45], [1900, 800, 0.22]],
     brightness: 5600, volume: 1.05,
     gears: [0.15, 0.26, 0.39, 0.54, 0.7, 0.86, 1.04], climbRate: 0.3,
-    shiftTime: 0.08, shiftCut: 0.4, gearbox: 'dual', whine: 0.35,
-    turbo: 1.5, release: 'whoosh', releaseVolume: 1.8, turbine: 0, pops: 6, popVolume: 1.5,
+    shiftTime: 0.08, shiftCut: 0.4, gearbox: 'dual', whine: 0.8, clunk: 1, starter: 'crank',
+    turbo: 2, release: 'whoosh', releaseVolume: 1.8, turbine: 0, pops: 6, popVolume: 1.5,
   },
   /** Esprit Formule 1 des années 2000 : V10 atmosphérique qui hurle à 18000 tours. */
   monoplace: {
@@ -117,7 +126,7 @@ export const ENGINES: Record<CarModel, EngineProfile> = {
     resonances: [[240, 120, 0.5], [520, 200, 0.8], [980, 320, 1], [1650, 480, 1], [2900, 800, 0.8], [4600, 1300, 0.5], [7000, 2200, 0.25]],
     brightness: 14000, volume: 0.85,
     gears: [0.24, 0.37, 0.5, 0.63, 0.77, 0.9, 1.04], climbRate: 0.32,
-    shiftTime: 0.035, shiftCut: 0.25, gearbox: 'robot', whine: 0.9,
+    shiftTime: 0.035, shiftCut: 0.25, gearbox: 'robot', whine: 1, tractionControl: true, starter: 'launcher',
     turbo: 0, release: 'none', releaseVolume: 0, turbine: 0, pops: 12, popVolume: 1.1,
   },
   /** Machine de justicier nocturne : gros V8 irrégulier et turbine de réacteur. */
@@ -125,11 +134,11 @@ export const ENGINES: Record<CarModel, EngineProfile> = {
     idleRpm: 650, launchRpm: 2700, maxRpm: 6000,
     // Vilebrequin en croix : les coups ne sont pas égaux, d'où le « glouglou » d'un V8 américain.
     cylinders: [1.1, 0.62, 1, 0.95, 0.55, 1.05, 0.7, 0.85],
-    bankDelay: 0.0016, turbulence: 0.8, drive: 2.3,
+    bankDelay: 0.0016, turbulence: 0.9, drive: 2.8,
     resonances: [[48, 28, 1.2], [98, 48, 1.2], [205, 90, 1], [400, 160, 0.65], [800, 320, 0.4], [1700, 700, 0.2]],
     brightness: 5000, volume: 1.05,
     gears: [0.22, 0.4, 0.6, 0.8, 1.04], climbRate: 0.26,
-    shiftTime: 0.14, shiftCut: 0.15, gearbox: 'robot', whine: 0.25,
+    shiftTime: 0.14, shiftCut: 0.15, gearbox: 'robot', whine: 0.25, blower: 0.8, starter: 'turbine',
     turbo: 0.9, release: 'whoosh', releaseVolume: 1.5, turbine: 1, pops: 12, popVolume: 1.9,
   },
 };

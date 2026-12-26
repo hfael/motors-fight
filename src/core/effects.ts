@@ -130,3 +130,43 @@ export function renderOutdoors(sampleRate: number, random: () => number = Math.r
   for (const [at, gain] of [[0.019, 0.9], [0.041, 0.6], [0.083, 0.45]] as const) out[Math.round(at * sampleRate)]! += gain;
   return finish(out, sampleRate * 0.1);
 }
+
+/**
+ * Démarrage du moteur, avant qu'il tourne seul.
+ * crank : démarreur électrique, qui peine à chaque compression. launcher : lanceur branché à l'arrière d'une monoplace.
+ * turbine : une détonation, puis un hurlement de réacteur qui monte.
+ */
+export function renderStarter(sampleRate: number, kind: 'crank' | 'launcher' | 'turbine', random: () => number = Math.random): Float32Array<ArrayBuffer> {
+  const seconds = { crank: 0.85, launcher: 0.9, turbine: 2.2 }[kind];
+  const out = new Float32Array(Math.round(sampleRate * seconds));
+  const body = resonator(sampleRate);
+  const howl = resonator(sampleRate);
+  const high = resonator(sampleRate);
+  let phase = 0;
+  let turn = 0;
+  for (let n = 0; n < out.length; n++) {
+    const t = n / sampleRate;
+    const at = t / seconds;
+    const noise = random() * 2 - 1;
+    if (kind === 'crank') {
+      // Onze compressions par seconde : le démarreur ralentit et force à chacune.
+      turn += 11 / sampleRate;
+      const effort = 0.5 + 0.5 * Math.cos(2 * Math.PI * turn);
+      phase += (330 + 90 * (1 - effort)) / sampleRate;
+      const teeth = 2 * (phase % 1) - 1;
+      out[n] = (0.35 * teeth + 6 * body(teeth * 0.3 + noise * 0.5, 1150, 260)) * (0.45 + 0.55 * effort) + 0.5 * effort ** 6 * Math.sin(2 * Math.PI * 58 * t);
+    } else if (kind === 'launcher') {
+      phase += (140 + 760 * at ** 1.4) / sampleRate;
+      const teeth = 2 * (phase % 1) - 1;
+      out[n] = 0.4 * teeth + 5 * body(teeth * 0.4 + noise * 0.3, 700 + 1500 * at, 300);
+    } else {
+      const hz = 240 + 1500 * at ** 1.7;
+      phase += hz / sampleRate;
+      const roar = 7 * howl(noise, hz, 60 + 120 * at) + 4 * high(noise, hz * 2.02, 160) + 2.5 * body(noise, 130, 90);
+      const bang = Math.exp(-t / 0.05) * (noise + Math.sin(2 * Math.PI * 70 * t));
+      out[n] = (roar + 0.12 * Math.sin(2 * Math.PI * phase)) * at ** 0.7 * (1 - at) ** 0.6 * 1.6 + bang;
+    }
+    out[n]! *= Math.min(1, t / 0.01);
+  }
+  return finish(out, sampleRate * 0.25);
+}
