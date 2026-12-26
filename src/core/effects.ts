@@ -80,3 +80,53 @@ export function renderFlutter(sampleRate: number, random: () => number = Math.ra
   }
   return finish(out, sampleRate * 0.05);
 }
+
+/** Résonances d'une clé à chocs : la douille et l'écrou en acier. */
+const STEEL: readonly (readonly [hz: number, width: number, gain: number])[] = [
+  [1350, 90, 0.8], [2650, 130, 1], [4100, 200, 0.7], [6300, 420, 0.35],
+];
+
+/** Visseuse pneumatique : le moteur à air s'emballe, puis le marteau frappe l'écrou en rafale. */
+export function renderWheelGun(sampleRate: number, random: () => number = Math.random): Float32Array<ArrayBuffer> {
+  const seconds = 0.62;
+  const spin = 0.12;
+  const out = new Float32Array(Math.round(sampleRate * seconds));
+  const steel = STEEL.map(([hz, width, gain]) => ({ filter: resonator(sampleRate), hz, width, gain }));
+  const air = resonator(sampleRate);
+  let phase = 0;
+  let beat = 0;
+  let soft = 0;
+  for (let n = 0; n < out.length; n++) {
+    const t = n / sampleRate;
+    const speed = Math.min(1, t / spin);
+    // Moteur à palettes : une note nasillarde qui monte, puis peine sous les chocs.
+    const hz = 160 + 420 * speed - (t > spin ? 70 : 0);
+    phase += hz / sampleRate;
+    const vane = 2 * (phase % 1) - 1;
+    const noise = random() * 2 - 1;
+    soft += (vane - soft) * Math.min(1, (2 * Math.PI * 2200) / sampleRate);
+    let blow = 0;
+    if (t > spin) {
+      beat += (31 - 5 * (t / seconds)) / sampleRate;
+      blow = noise * Math.exp(-((beat % 1) / 31) / 0.0012);
+    }
+    let y = 0.16 * soft * speed + 1.4 * air(noise, 3200 + 1500 * speed, 2600) * speed;
+    for (const s of steel) y += s.filter(blow, s.hz, s.width) * s.gain * 7;
+    out[n] = Math.tanh(1.3 * y);
+  }
+  return finish(out, sampleRate * 0.05);
+}
+
+/** Écho du plein air : les murs, les tribunes et le sol renvoient un peu de son, de plus en plus sourd. */
+export function renderOutdoors(sampleRate: number, random: () => number = Math.random): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(Math.round(sampleRate * 0.9));
+  let soft = 0;
+  for (let n = 0; n < out.length; n++) {
+    const t = n / sampleRate;
+    soft += (random() * 2 - 1 - soft) * Math.min(1, (2 * Math.PI * (600 + 4200 * Math.exp(-t / 0.12))) / sampleRate);
+    out[n] = soft * Math.exp(-t / 0.17) * Math.min(1, t / 0.012);
+  }
+  // Premiers rebonds, bien distincts.
+  for (const [at, gain] of [[0.019, 0.9], [0.041, 0.6], [0.083, 0.45]] as const) out[Math.round(at * sampleRate)]! += gain;
+  return finish(out, sampleRate * 0.1);
+}

@@ -47,6 +47,8 @@ export interface Blueprint {
   front: Face;
   rear: Face;
   details: Details;
+  /** Peinture mate, sans vernis. */
+  matte?: boolean;
 }
 
 /** Pièces rapportées, dans le repère [écart à l'axe, hauteur] de la face arrière. */
@@ -215,6 +217,12 @@ export class Pen {
     });
   }
 
+  /** Peinture sans vernis, à choisir avant de dessiner. */
+  makeMatte(): void {
+    this.looks.paint = { ...this.looks.paint, clearcoat: 0, roughness: 0.62, metalness: 0.35 };
+    this.each('paint', (c) => c.fillRect(0, 0, ...this.size));
+  }
+
   material(): THREE.MeshPhysicalMaterial {
     const [map, matter, glow] = this.layers.map((c, i) => {
       const texture = new THREE.CanvasTexture(c.canvas);
@@ -274,9 +282,13 @@ export class CarBody {
   }
 
   private unbend(x: number, z: number): number {
-    let guess = x;
-    for (let i = 0; i < 12; i++) guess += x - this.bend(guess, z);
-    return guess;
+    let [low, high] = [TAIL, NOSE];
+    for (let i = 0; i < 24; i++) {
+      const middle = (low + high) / 2;
+      if (this.bend(middle, z) < x) low = middle;
+      else high = middle;
+    }
+    return (low + high) / 2;
   }
 
   /** Hauteur du bord des passages de roues, ou -Infinity en dehors. */

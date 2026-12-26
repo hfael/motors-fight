@@ -29,7 +29,7 @@ export interface DuoLink {
 
 const TIMEOUT_MS = 15_000;
 const CLOSE_MESSAGE = '{"type":"disconnect"}';
-const PREFIX = 'motors-fight-duo-v6-';
+const PREFIX = 'motors-fight-duo-v7-';
 const CODE = /^[a-f0-9]{12}$/;
 const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
 const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';

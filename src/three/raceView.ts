@@ -1,14 +1,19 @@
 import * as THREE from 'three';
+import { boxAt, pitZone } from '../core/pitStop';
+import { pitsOf } from '../core/pits';
 import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
 import { createCar } from './cars';
 import { Flames } from './flames';
+import { createPitCrew, type PitCrew } from './pitCrew';
 import { disposeScene, environment, openAir, renderStage } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
 /** Épaisseur du bitume au-dessus du terrain, comme dans world.ts. */
 const ROAD_LIFT = 1;
+/** Combinaisons, une couleur par équipe. */
+const CREW_COLORS = [0xc8322b, 0x2f6fa8, 0xe0a92e, 0x3c7d55];
 const SUN = new THREE.Vector3(-420, 760, -340);
 
 interface CarView {
@@ -18,7 +23,22 @@ interface CarView {
   heading: number;
   steer: number;
   flames: Flames;
+  crew: PitCrew | null;
+  /** Emplacement où l'équipe se tient, compté depuis la ligne de départ. */
+  crewBox: number;
+  /** Temps écoulé depuis que la voiture est libérée. */
+  freeFor: number;
 }
+
+/** Arrêt aux stands d'une voiture : avancement du changement de pneus, et emplacement prévu s'il est connu. */
+export interface PitView {
+  progress: number;
+  box: number | null;
+}
+
+/** L'équipe attend cette distance devant la voiture, et reste un moment après son départ. */
+const CREW_AHEAD = 190;
+const CREW_STAYS = 3;
 
 export function addLights(scene: THREE.Scene, shadowRange: number): THREE.DirectionalLight {
   // Reflets sur la peinture et les vitres.
@@ -47,6 +67,8 @@ export class RaceView {
   private cameraHeading: number | null = null;
   private cameraHeight = 0;
   private aimHeight = 0;
+  /** Pendant le changement de pneus, la caméra tourne sur le côté : 0 derrière la voiture, 1 sur le côté. */
+  private orbit = 0;
 
   constructor(private readonly track: Track, setups: CarSetup[]) {
     this.scene = buildWorld(track);
@@ -65,15 +87,16 @@ export class RaceView {
       const flames = new Flames(group.userData.exhausts as THREE.Vector3[]);
       group.add(flames.mesh);
       this.scene.add(group);
-      return { group, wheels, front, heading: 0, steer: 0, flames };
+      return { group, wheels, front, heading: 0, steer: 0, flames, crew: null, crewBox: 0, freeFor: 0 };
     });
   }
 
-  update(states: CarState[], dt: number): void {
+  update(states: CarState[], dt: number, pits: PitView[] = []): void {
     states.forEach((state, i) => {
       const view = this.cars[i];
       const speed = state.vx * Math.cos(state.heading) + state.vy * Math.sin(state.heading);
       this.settle(view.group, state);
+      if (pits[i]) this.service(view, state, pits[i], dt);
       // Le braquage se déduit de la rotation de la voiture, y compris pour les adversaires.
       const rate = dt > 0 ? turn(view.heading, state.heading) / dt : 0;
       view.heading = state.heading;
@@ -82,8 +105,39 @@ export class RaceView {
       for (const w of view.wheels) w.rotation.z -= (speed * dt) / WHEEL_RADIUS;
       for (const w of view.front) w.rotation.y = -view.steer;
     });
+    const served = pits[0] !== undefined && pits[0].progress > 0 && pits[0].progress < 0.9;
+    this.orbit += (Number(served) - this.orbit) * (1 - Math.exp(-3.5 * dt));
     this.follow(states[0], dt);
     renderStage(this.scene, this.camera);
+  }
+
+  /** L'équipe sort quand la voiture entre dans les stands, change les pneus, puis rentre au garage. */
+  private service(view: CarView, state: CarState, { progress, box }: PitView, dt: number): void {
+    const { zone, from } = pitZone(this.track, state);
+    const waiting = progress === 0 && (zone === 'limited' || zone === 'box');
+    view.freeFor = progress === 1 ? view.freeFor + dt : 0;
+    if (view.crew && (progress === 1 ? view.freeFor > CREW_STAYS : progress === 0 && !waiting)) {
+      view.crew.remove();
+      view.crew = null;
+    }
+    if (!view.crew && (waiting || (progress > 0 && progress < 1))) {
+      view.crew = createPitCrew(view.group, CREW_COLORS[this.cars.indexOf(view) % CREW_COLORS.length]);
+      this.scene.add(view.crew.group);
+      view.crewBox = Infinity;
+    }
+    if (!view.crew) return;
+    // Le pilote s'arrête où il veut : si l'emplacement est dépassé, l'équipe va au suivant.
+    const late = from > view.crewBox + 60;
+    const spot = progress > 0 ? from : (box ?? (late || view.crewBox === Infinity ? from + CREW_AHEAD : view.crewBox));
+    const target = progress === 1 ? null : boxAt(this.track, spot);
+    if (target && target.from !== view.crewBox) {
+      const place = new THREE.Object3D();
+      place.rotation.order = 'YZX';
+      this.settle(place, { ...target, vx: 0, vy: 0 });
+      view.crew.place(place);
+      view.crewBox = target.from;
+    }
+    view.crew.pose(progress);
   }
 
   /** Retour d'échappement de la voiture i, de 0 (petit) à 1 (gros). */
@@ -92,7 +146,7 @@ export class RaceView {
   }
 
   /** Pose la voiture sur le sol, inclinée selon la pente et le dévers. */
-  private settle(group: THREE.Group, { x, y, heading }: CarState): void {
+  private settle(group: THREE.Object3D, { x, y, heading }: CarState): void {
     const cos = Math.cos(heading);
     const sin = Math.sin(heading);
     const ground = (forward: number, right: number) => heightAt(this.track, { x: x + cos * forward - sin * right, y: y + sin * forward + cos * right });
@@ -106,15 +160,18 @@ export class RaceView {
     this.cameraHeading ??= car.heading;
     this.cameraHeading += turn(this.cameraHeading, car.heading) * (1 - Math.exp(-5 * dt));
     const speed = Math.hypot(car.vx, car.vy);
-    const cos = Math.cos(this.cameraHeading);
-    const sin = Math.sin(this.cameraHeading);
-    const back = 118 + speed * 0.04;
+    // Du côté du muret, pour voir les mécaniciens devant les garages.
+    const heading = this.cameraHeading + pitsOf(this.track).side * 0.95 * this.orbit;
+    const cos = Math.cos(heading);
+    const sin = Math.sin(heading);
+    const back = 118 + speed * 0.04 - 16 * this.orbit;
+    const lead = 90 * (1 - this.orbit);
     const eye: Point = { x: car.x - cos * back, y: car.y - sin * back };
-    const aim: Point = { x: car.x + cos * 90, y: car.y + sin * 90 };
+    const aim: Point = { x: car.x + cos * lead, y: car.y + sin * lead };
     const base = heightAt(this.track, car);
     // La caméra suit le relief en douceur, sans jamais passer sous une bosse.
     const eyeHeight = Math.max(base + 46, heightAt(this.track, eye) + 34);
-    const aimHeight = (base + heightAt(this.track, aim)) / 2 + 14;
+    const aimHeight = (base + heightAt(this.track, aim)) / 2 + 14 - 8 * this.orbit;
     const ease = first ? 1 : 1 - Math.exp(-9 * dt);
     this.cameraHeight = Math.max(this.cameraHeight + (eyeHeight - this.cameraHeight) * ease, heightAt(this.track, eye) + 22);
     this.aimHeight += (aimHeight - this.aimHeight) * ease;

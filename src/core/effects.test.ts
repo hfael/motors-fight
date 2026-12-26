@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderFlutter, renderPop } from './effects';
+import { renderFlutter, renderOutdoors, renderPop, renderWheelGun } from './effects';
 
 const RATE = 22050;
 
@@ -53,4 +53,19 @@ describe('pompage du turbo', () => {
     const gaps = peaks.slice(1).map((p, i) => p - peaks[i]!);
     expect(gaps.at(-1)!).toBeGreaterThan(gaps[0]!);
   });
+});
+
+describe('visseuse pneumatique', () => {
+  const wave = renderWheelGun(RATE, seeded());
+
+  it('est métallique et s’éteint sans claquer', () => {
+    expect(energy(wave, 1000, 7000)).toBeGreaterThan(energy(wave, 40, 1000));
+    expect(wave.at(-1)).toBeCloseTo(0);
+  });
+});
+
+it('l’écho du plein air s’éteint en moins d’une seconde', () => {
+  const wave = renderOutdoors(RATE, seeded());
+  expect(wave.length).toBeLessThan(RATE);
+  expect(rms(wave.slice(0, RATE * 0.1))).toBeGreaterThan(rms(wave.slice(-RATE * 0.1)) * 10);
 });

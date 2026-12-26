@@ -17,6 +17,7 @@ import { nearestOnTrack, pointAlong, trackLength, TRACKS } from '../core/track';
 import { duoSession, type DuoSession } from '../net/session';
 import type { DuoMessage, DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
+import { WHEEL_GUNS } from '../three/pitCrew';
 import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
 import { createSpeedometer } from '../ui/speedometer';
@@ -81,6 +82,7 @@ export class RaceScene extends Phaser.Scene {
   private warning!: Phaser.GameObjects.Text;
   private lapNote!: Phaser.GameObjects.Text;
   private lapNoteUntil = 0;
+  private gunsHeard = 0;
   private pitNote!: Phaser.GameObjects.Text;
   private dots!: Phaser.GameObjects.Graphics;
   private box!: Gearbox;
@@ -116,6 +118,7 @@ export class RaceScene extends Phaser.Scene {
       this.audio?.setMuted(this.muted);
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
+    if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
     this.audio?.setCar(this.save.setup.model);
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
@@ -133,7 +136,9 @@ export class RaceScene extends Phaser.Scene {
       this.step();
     }
     this.backfire(Math.min(delta / 1000, 0.1));
-    this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1));
+    const pits = this.racers.map((r) => ({ progress: this.pitProgress(r), box: r.control === 'ai' ? r.pitBox : null }));
+    this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1), pits);
+    this.wheelGuns(pits[0].progress);
     this.updateHud();
     const { state, stats, progress } = this.racers[0];
     const speed = Math.hypot(state.vx, state.vy);
@@ -149,6 +154,8 @@ export class RaceScene extends Phaser.Scene {
       const speed = Math.hypot(r.state.vx, r.state.vy);
       const drop = (r.lastSpeed - speed) / Math.max(dt, 1e-3);
       r.lastSpeed = speed;
+      // Pour le joueur, les flammes suivent les détonations qu'on entend.
+      if (i === 0 && this.audio) return;
       if (speed > 170 && drop > 60 && Math.random() < dt * 9) this.view.flame(i, 0.3 + Math.random() * 0.7);
     });
   }
@@ -212,6 +219,13 @@ export class RaceScene extends Phaser.Scene {
 
   private pitProgress(r: Racer): number {
     return r.control === 'remote' ? r.remotePit : serviceProgress(r.pit, this.clockMs);
+  }
+
+  /** Une visseuse par roue, au moment où le mécanicien s'en sert. */
+  private wheelGuns(progress: number): void {
+    const count = WHEEL_GUNS.filter((at) => progress < 1 && progress >= at).length;
+    if (count > this.gunsHeard) this.audio?.wheelGun();
+    this.gunsHeard = count;
   }
 
   private showNote(text: string): void {

@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { computeStats, MAX_UPGRADE_LEVEL } from '../core/car';
-import { buyUpgrade, COLORS, setAppearance, upgradePrice } from '../core/garage';
+import { buyCar, buyUpgrade, CAR_PRICES, COLORS, FIXED_LOOKS, ownsCar, setAppearance, upgradePrice } from '../core/garage';
 import { isUnlocked, REWARDS, TRACK_REWARDS, type Reward } from '../core/rewards';
 import { TRACKS } from '../core/track';
 import { loadSave, writeSave } from '../core/save';
-import type { BodyKit, CarModel, Livery, SaveData, SpoilerStyle, UpgradeKind, WheelStyle } from '../core/types';
+import type { BodyKit, CarModel, CarSetup, Livery, SaveData, SpoilerStyle, UpgradeKind, WheelStyle } from '../core/types';
 import { CAR_MODELS } from '../three/cars';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
@@ -22,6 +22,8 @@ export class GarageScene extends Phaser.Scene {
   private save!: SaveData;
   private view!: GarageView;
   private back = 'menu';
+  /** Voiture regardée sans la posséder. */
+  private preview: CarModel | null = null;
   private hint!: Phaser.GameObjects.Text;
 
   constructor() {
@@ -31,6 +33,7 @@ export class GarageScene extends Phaser.Scene {
   create(data: { back?: string }): void {
     this.back = data.back ?? 'menu';
     this.save = loadSave();
+    this.preview = null;
     this.view = new GarageView();
     this.events.once('shutdown', () => {
       this.view.dispose();
@@ -46,6 +49,7 @@ export class GarageScene extends Phaser.Scene {
   private apply(save: SaveData | null): void {
     if (!save) return;
     this.save = save;
+    this.preview = null;
     writeSave(save);
     this.draw();
   }
@@ -53,7 +57,9 @@ export class GarageScene extends Phaser.Scene {
   private draw(): void {
     this.children.removeAll(true);
     this.hint = this.label(640, 672, '', 20).setColor('#ffd166');
-    const { setup, money } = this.save;
+    const { money } = this.save;
+    const setup = this.preview ? { ...this.save.setup, model: this.preview } : this.save.setup;
+    const fixed = (key: keyof CarSetup) => FIXED_LOOKS[setup.model]?.includes(key) ?? false;
     this.label(60, 40, 'Garage', 48);
     this.label(1220, 50, `${money} crédits`, 30).setOrigin(1, 0);
 
@@ -62,9 +68,14 @@ export class GarageScene extends Phaser.Scene {
     this.label(60, 530, `Vitesse ${Math.round(stats.maxSpeed * 0.45)} km/h     Adhérence ${Math.round(stats.grip * 100)} %`, 22);
 
     const change = (c: Parameters<typeof setAppearance>[1]) => this.apply(setAppearance(this.save, c));
-    this.choices(640, 95, 'Modèle', MODELS, setup.model, (model) => change({ model }));
-    this.label(640, 182, 'Couleur', 20);
-    PAINTS.forEach(({ value }, i) => {
+    this.choices(640, 95, 'Modèle', MODELS, setup.model, (model) => {
+      if (ownsCar(this.save, model)) return change({ model });
+      this.preview = model;
+      this.draw();
+    });
+    this.sale(money);
+    this.label(640, 182, fixed('color') ? 'Couleur : noir mat uniquement' : 'Couleur', 20);
+    if (!fixed('color')) PAINTS.forEach(({ value }, i) => {
       const locked = !isUnlocked(this.save, 'color', value);
       const swatch = this.add.circle(658 + i * 52, 230, 19, value, locked ? 0.3 : 1).setInteractive({ useHandCursor: !locked });
       swatch.setStrokeStyle(4, 0xffffff, value === setup.color ? 1 : 0.15);
@@ -72,9 +83,9 @@ export class GarageScene extends Phaser.Scene {
       else swatch.on('pointerup', () => change({ color: value }));
     });
     this.choices(640, 266, 'Jantes', WHEELS, setup.wheels, (wheels) => change({ wheels }));
-    this.choices(970, 266, 'Aileron', SPOILERS, setup.spoiler, (spoiler) => change({ spoiler }));
-    this.choices(640, 353, 'Livrée', LIVERIES, setup.livery, (livery) => change({ livery }), 'livery');
-    this.choices(1018, 353, 'Kit', KITS, setup.kit, (kit) => change({ kit }), 'kit');
+    if (!fixed('spoiler')) this.choices(970, 266, 'Aileron', SPOILERS, setup.spoiler, (spoiler) => change({ spoiler }));
+    if (!fixed('livery')) this.choices(640, 353, 'Livrée', LIVERIES, setup.livery, (livery) => change({ livery }), 'livery');
+    if (!fixed('kit')) this.choices(1018, 353, 'Kit', KITS, setup.kit, (kit) => change({ kit }), 'kit');
 
     this.label(640, 445, 'Améliorations', 20);
     (Object.keys(UPGRADES) as UpgradeKind[]).forEach((kind, i) => {
@@ -90,6 +101,15 @@ export class GarageScene extends Phaser.Scene {
     textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
   }
 
+  /** Prix de la voiture regardée, avec l'achat si les crédits suffisent. */
+  private sale(money: number): void {
+    const model = this.preview;
+    if (!model) return;
+    const price = CAR_PRICES[model] ?? 0;
+    if (money < price) this.label(60, 575, `${MODELS[model]} : ${price} crédits, il vous en manque ${price - money}`, 24).setColor('#ffd166');
+    else textButton(this, 60, 592, `Acheter la ${MODELS[model]}, ${price} crédits`, () => this.apply(buyCar(this.save, model))).setOrigin(0, 0.5).setFontSize(24).setPadding(18, 10);
+  }
+
   private label(x: number, y: number, text: string, size: number): Phaser.GameObjects.Text {
     return this.add.text(x, y, text, { fontFamily: 'sans-serif', fontSize: `${size}px`, color: '#ffffff' });
   }
@@ -98,8 +118,8 @@ export class GarageScene extends Phaser.Scene {
     this.label(left, y, title, 20);
     let x = left;
     (Object.keys(options) as T[]).forEach((value) => {
-      const button = textButton(this, x, y + 49, options[value], () => onPick(value)).setFontSize(18).setPadding(10, 7).setOrigin(0, 0.5);
-      x += button.width + 8;
+      const button = textButton(this, x, y + 49, options[value], () => onPick(value)).setFontSize(title === 'Modèle' ? 16 : 18).setPadding(title === 'Modèle' ? 7 : 10, 7).setOrigin(0, 0.5);
+      x += button.width + (title === 'Modèle' ? 5 : 8);
       if (value === current) button.setColor('#14171c').setBackgroundColor('#ffffff').disableInteractive();
       else if (reward && !isUnlocked(this.save, reward, value as Reward['value'])) {
         button.off('pointerup').off('pointerover').off('pointerout').setAlpha(0.4);

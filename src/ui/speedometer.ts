@@ -368,7 +368,7 @@ function apex(scene: Phaser.Scene): Refresh {
   };
 }
 
-const METERS: Record<CarModel, (scene: Phaser.Scene) => Refresh> = { rossa, kurve, toro, apex };
+const METERS: Record<CarModel, (scene: Phaser.Scene) => Refresh> = { rossa, kurve, toro, apex, ronin: apex, titan: rossa, monoplace: apex, nocturne: toro };
 
 /** Compteur propre à chaque voiture, en bas à gauche. Rend la fonction à appeler à chaque image. */
 export function createSpeedometer(scene: Phaser.Scene, model: CarModel): (kmh: number, box: Gearbox) => void {

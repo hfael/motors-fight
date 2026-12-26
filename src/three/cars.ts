@@ -2,16 +2,23 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarModel, CarSetup, WheelStyle } from '../core/types';
 import { CarBody, NOSE, Pen, TAIL, WHEEL, type Blueprint, type Face, type Pt } from './carBody';
-import { APEX, KURVE, ROSSA, TORO } from './carPlans';
+import { APEX, KURVE, NOCTURNE, RONIN, ROSSA, TITAN, TORO } from './carPlans';
+import { MONOPLACE, monoplaceParts } from './monoplace';
 
 export const CAR_MODELS: { value: CarModel; label: string }[] = [
   { value: 'kurve', label: 'Kurve' },
   { value: 'rossa', label: 'Rossa' },
   { value: 'toro', label: 'Toro' },
   { value: 'apex', label: 'Apex' },
+  { value: 'ronin', label: 'Ronin' },
+  { value: 'titan', label: 'Titan' },
+  { value: 'monoplace', label: 'Monoplace' },
+  { value: 'nocturne', label: 'Nocturne' },
 ];
 
-const PLANS: Record<CarModel, Blueprint> = { kurve: KURVE, rossa: ROSSA, toro: TORO, apex: APEX };
+const PLANS: Record<Exclude<CarModel, 'monoplace'>, Blueprint> = { kurve: KURVE, rossa: ROSSA, toro: TORO, apex: APEX, ronin: RONIN, titan: TITAN, nocturne: NOCTURNE };
+
+const MATTE_BLACK = 0x111214;
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0): THREE.BufferGeometry {
   return new THREE.BoxGeometry(w, h, d).rotateZ(tilt).translate(x, y, z);
@@ -27,12 +34,15 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   }));
 }
 
-function createMaterials(setup: CarSetup, caliper: number) {
+function createMaterials(setup: CarSetup, caliper: number, matte = false) {
   const make = (color: number, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   const rims = { classic: make(0xb9bec4, 0.28, 0.9), sport: make(0x16171a, 0.32, 0.6), star: make(0xb98a2c, 0.3, 0.85) };
   return {
-    paint: new THREE.MeshPhysicalMaterial({ color: setup.color, roughness: 0.5, metalness: 0.15, specularIntensity: 0.35, clearcoat: 1, clearcoatRoughness: 0.04 }),
+    paint: matte
+      ? make(setup.color, 0.62, 0.35)
+      : new THREE.MeshPhysicalMaterial({ color: setup.color, roughness: 0.5, metalness: 0.15, specularIntensity: 0.35, clearcoat: 1, clearcoatRoughness: 0.04 }),
+    accent: new THREE.MeshPhysicalMaterial({ color: accentOf(setup.color), roughness: 0.45, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 }),
     black: make(0x101114, 0.45, 0.2),
     under: make(0x08080a, 0.95, 0, { side: THREE.DoubleSide }),
     rubber: make(0x141416, 0.88),
@@ -71,8 +81,9 @@ function paintRoof(pen: Pen, livery: CarSetup['livery'], [from, to]: Pt): void {
   if (band) pen.fill('accent', [[from, band[0]], [to, band[0]], [to, band[1]], [from, band[1]]], 0);
 }
 
-function painted(size: Pt, from: Pt, to: Pt, setup: CarSetup, detail: number, paint: (pen: Pen) => void): THREE.Material {
+function painted(size: Pt, from: Pt, to: Pt, setup: CarSetup, detail: number, matte: boolean, paint: (pen: Pen) => void): THREE.Material {
   const pen = new Pen(size.map((v) => v * (detail < 1 ? 0.5 : 1)) as Pt, from, to, `#${new THREE.Color(setup.color).getHexString()}`, accentOf(setup.color), detail < 1 ? 0.5 : 1);
+  if (matte) pen.makeMatte();
   paint(pen);
   return pen.material();
 }
@@ -224,17 +235,83 @@ function addWing(setup: CarSetup, body: CarBody, parts: Parts): void {
   }
 }
 
+/** Pièces propres à une voiture : sa signature. */
+function addSignature({ model, spoiler }: CarSetup, body: CarBody, parts: Parts): void {
+  if (model === 'ronin' && spoiler === 'none') {
+    const deck = body.at(TAIL + 2.6, 6).y;
+    parts.paint.push(aerofoil(3.4, 19.4, TAIL + 1, deck + 2, -0.1), ...bothSides((side) => box(2.4, 2.4, 0.6, TAIL + 1.6, deck + 0.8, side * 8.6, -0.2)));
+  }
+  if (model === 'titan') {
+    // Deux grandes prises d'air chromées sur le pavillon.
+    for (const side of [1, -1]) {
+      const y = body.at(-9, 5.3).y - 0.1;
+      parts.steel.push(new THREE.CylinderGeometry(1.05, 0.4, 6, 24).rotateZ(-Math.PI / 2 + 0.1).translate(-10, y, side * 3.9), new THREE.TorusGeometry(1.02, 0.14, 8, 24).rotateY(Math.PI / 2).translate(-7, y + 0.3, side * 3.9));
+      parts.black.push(new THREE.CircleGeometry(0.98, 24).rotateY(Math.PI / 2).translate(-6.95, y + 0.3, side * 3.9));
+    }
+  }
+  if (model === 'nocturne') {
+    // Dérives, découpées en vagues.
+    const fin = new THREE.Shape();
+    fin.moveTo(-6, 11.2);
+    fin.quadraticCurveTo(-15, 13.4, -31.5, 20);
+    fin.quadraticCurveTo(-28.6, 17.4, -28.8, 15.4);
+    fin.quadraticCurveTo(-26.6, 14.6, -26.8, 12.6);
+    fin.lineTo(-26.8, 10.6);
+    fin.lineTo(-8, 10);
+    parts.paint.push(...bothSides((side) => new THREE.ExtrudeGeometry(fin, { depth: 0.6, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 1, curveSegments: 10 }).translate(0, -11, -0.3).rotateX(side * 0.2).translate(0, 11, side * 9.4)));
+    // Turbine dans le museau.
+    const { x } = body.facePoint(1, 0, 3.9, false);
+    parts.steel.push(new THREE.TorusGeometry(2, 0.24, 10, 32).rotateY(Math.PI / 2).translate(x + 0.2, 3.9, 0), new THREE.ConeGeometry(0.6, 1.4, 16).rotateZ(-Math.PI / 2).translate(x + 0.4, 3.9, 0));
+    for (let i = 0; i < 14; i++) parts.steel.push(new THREE.BoxGeometry(0.12, 1.4, 0.34).rotateY(0.6).translate(0, 1.2, 0).rotateX((i / 14) * Math.PI * 2).translate(x + 0.15, 3.9, 0));
+    // Turbine du réacteur, incandescente.
+    const jet = body.facePoint(-1, 0, 7, false).x + 1.6;
+    parts.tail.push(new THREE.TorusGeometry(1.5, 0.16, 8, 28).rotateY(Math.PI / 2).translate(jet, 7, 0));
+    for (let i = 0; i < 10; i++) parts.steel.push(new THREE.BoxGeometry(0.2, 2, 0.4).translate(0, 1.2, 0).rotateX((i / 10) * Math.PI * 2).translate(jet - 0.3, 7, 0));
+  }
+}
+
+type Axle = [x: number, z: number, width: number];
+
+/** Quatre roues et leurs étriers. */
+function addWheels(car: THREE.Group, setup: CarSetup, m: Materials, detail: number, front: Axle, rear: Axle): void {
+  const calipers: THREE.BufferGeometry[] = [];
+  for (const [name, [x, z, width], side] of [['wheel-fl', front, -1], ['wheel-fr', front, 1], ['wheel-rl', rear, -1], ['wheel-rr', rear, 1]] as const) {
+    const w = wheel(setup.wheels, width, m, detail);
+    // La face de la jante est tournée vers l'extérieur.
+    if (side < 0) for (const child of w.children) (child as THREE.Mesh).geometry.rotateY(Math.PI);
+    w.name = name;
+    w.position.set(x, WHEEL, side * z);
+    car.add(w);
+    calipers.push(new THREE.TorusGeometry(2.3, 0.42, 6, 8, 1.1).rotateZ(Math.PI - 0.75).translate(x, WHEEL, w.position.z + side * (width / 2 - 1.15)));
+  }
+  car.add(new THREE.Mesh(merge(calipers), m.caliper));
+  car.traverse((o) => { o.castShadow = true; });
+}
+
+function createMonoplace(setup: CarSetup, detail: number): THREE.Group {
+  const m = createMaterials(setup, 0x202226);
+  const car = new THREE.Group();
+  for (const [name, list] of Object.entries(monoplaceParts(setup.livery)) as [keyof Parts, THREE.BufferGeometry[]][]) car.add(new THREE.Mesh(merge(list), m[name]));
+  car.userData.exhausts = MONOPLACE.exhausts.map((e) => e.clone());
+  const axle = (i: 0 | 1): Axle => [MONOPLACE.axles[i], MONOPLACE.tracks[i], MONOPLACE.widths[i]];
+  addWheels(car, setup, m, detail, axle(0), axle(1));
+  return car;
+}
+
 /**
  * Voiture posée au sol, centrée, avant vers +x, y vers le haut, longue d'environ 56.
  * `detail` : 1 pour une voiture en course, 0,5 pour une voiture vue de loin.
  */
 export function createCar(setup: CarSetup, detail = 1): THREE.Group {
-  const plan = PLANS[setup.model];
+  if (setup.model === 'monoplace') return createMonoplace(setup, detail);
+  if (setup.model === 'nocturne') setup = { ...setup, color: MATTE_BLACK, livery: 'none', spoiler: 'none', kit: 'none' };
+  const plan = PLANS[setup.model as keyof typeof PLANS];
+  const matte = plan.matte ?? false;
   const body = new CarBody(plan);
-  const m = createMaterials(setup, plan.details.caliper);
+  const m = createMaterials(setup, plan.details.caliper, matte);
   const car = new THREE.Group();
 
-  const skin = painted([2048, 1024], [TAIL, 0], [NOSE, plan.rails.length - 1], setup, detail, (pen) => {
+  const skin = painted([2048, 1024], [TAIL, 0], [NOSE, plan.rails.length - 1], setup, detail, matte, (pen) => {
     paintLivery(pen, setup.livery, plan.axles);
     plan.paint(pen);
     paintRoof(pen, setup.livery, plan.details.roof);
@@ -242,15 +319,16 @@ export function createCar(setup: CarSetup, detail = 1): THREE.Group {
   car.add(new THREE.Mesh(body.skin(detail), skin));
   for (const facing of [1, -1] as const) {
     const face: Face = facing === 1 ? plan.front : plan.rear;
-    const material = painted([1024, 512], [0, face.bottom], [body.halfWidth(facing), body.faceTop(facing)], setup, detail, (pen) => face.paint(pen));
+    const material = painted([1024, 512], [0, face.bottom], [body.halfWidth(facing), body.faceTop(facing)], setup, detail, matte, (pen) => face.paint(pen));
     car.add(new THREE.Mesh(body.face(facing, detail), material));
   }
   car.add(new THREE.Mesh(body.under(), m.under));
 
-  const parts: Parts = { paint: [], black: [], steel: [], tail: [] };
+  const parts: Parts = { paint: [], accent: [], black: [], steel: [], tail: [] };
   addDetails(body, plan, parts);
   addKit(setup.kit, body, plan, parts);
   addWing(setup, body, parts);
+  addSignature(setup, body, parts);
   for (const [name, list] of Object.entries(parts) as [keyof Parts, THREE.BufferGeometry[]][]) {
     if (list.length > 0) car.add(new THREE.Mesh(merge(list), m[name]));
   }
@@ -261,18 +339,8 @@ export function createCar(setup: CarSetup, detail = 1): THREE.Group {
     return (z === 0 ? [0] : [z, -z]).map((side) => new THREE.Vector3(x - 0.2, y, side));
   });
 
-  const calipers: THREE.BufferGeometry[] = [];
   const [front, rear] = plan.axles;
-  for (const [name, x, side, width] of [['wheel-fl', front, -1, 3.2], ['wheel-fr', front, 1, 3.2], ['wheel-rl', rear, -1, 4], ['wheel-rr', rear, 1, 4]] as const) {
-    const w = wheel(setup.wheels, width, m, detail);
-    // La face de la jante est tournée vers l'extérieur.
-    if (side < 0) for (const child of w.children) (child as THREE.Mesh).geometry.rotateY(Math.PI);
-    w.name = name;
-    w.position.set(x, WHEEL, side * (body.at(x, 1).z - width / 2 - 0.3));
-    car.add(w);
-    calipers.push(new THREE.TorusGeometry(2.3, 0.42, 6, 8, 1.1).rotateZ(Math.PI - 0.75).translate(x, WHEEL, w.position.z + side * (width / 2 - 1.15)));
-  }
-  car.add(new THREE.Mesh(merge(calipers), m.caliper));
-  car.traverse((o) => { o.castShadow = true; });
+  const offset = (x: number, width: number) => body.at(x, 1).z - width / 2 - 0.3;
+  addWheels(car, setup, m, detail, [front, offset(front, 3.2), 3.2], [rear, offset(rear, 4), 4]);
   return car;
 }

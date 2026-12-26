@@ -39,7 +39,7 @@ export class ChooseScene extends Phaser.Scene {
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
     this.add.text(60, 40, track?.name ?? '', { ...style, fontSize: '48px' });
     this.add.text(960, 230, 'Choisissez votre voiture', { ...style, fontSize: '32px' }).setOrigin(0.5);
-    modelPicker(this, 960, 310, save.setup.model, (model) => {
+    modelPicker(this, 960, 310, save, (model) => {
       writeSave(setAppearance(save, { model }));
       this.draw();
     });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES } from './engines';
 import { GameSound } from './sound';
@@ -22,6 +22,10 @@ class FakeNode {
   frequency = new FakeParam();
   gain = new FakeParam();
   loop = false;
+  threshold = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
   playbackRate = new FakeParam();
   stopAt: number | null = null;
   connect<T>(target: T): T { return target; }
@@ -41,6 +45,8 @@ class FakeContext {
   createOscillator(): FakeNode { return this.add(this.oscillators); }
   createBufferSource(): FakeNode { return this.add(this.sources); }
   createBiquadFilter(): FakeNode { return new FakeNode(); }
+  createConvolver(): FakeNode { return new FakeNode(); }
+  createDynamicsCompressor(): FakeNode { return new FakeNode(); }
   createBuffer(_channels: number, length: number) {
     const data = new Float32Array(length);
     return { getChannelData: () => data };
@@ -56,11 +62,15 @@ let ctx: FakeContext;
 let sound: GameSound;
 
 beforeEach(() => {
+  // Sans hasard, le régime ne tremble pas : on peut le mesurer.
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
   ctx = new FakeContext();
   sound = new GameSound(ctx as unknown as AudioContext);
   firstLoop = 0;
   model = 'rossa';
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 /** Régime entendu : la première boucle est enregistrée au ralenti. */
 let firstLoop = 0;
@@ -123,6 +133,22 @@ describe.each(MODELS)('moteur %s', (name) => {
     expect(ctx.sources.length).toBe(after);
     drive(5, 0, 0, 0);
     expect(rpm()).toBeCloseTo(idleRpm);
+  });
+
+  it('annonce chaque détonation au moment où on l’entend, puis plus rien', () => {
+    const sizes: number[] = [];
+    sound.onPop = (size) => sizes.push(size);
+    start(name);
+    drive(8, 0.95, 0.95, 1);
+    sizes.length = 0;
+    ctx.currentTime += 1 / 60;
+    sound.setEngine(0.95, 0);
+    expect(sizes).toHaveLength(0);
+    drive(4, 0.95, 0.95, 0);
+    expect(sizes).toHaveLength(ENGINES[name].pops);
+    expect(sizes.every((size) => size >= 0 && size <= 1)).toBe(true);
+    drive(2, 0.95, 0.95, 0);
+    expect(sizes).toHaveLength(ENGINES[name].pops);
   });
 
   it('ne change pas de rapport en boucle à vitesse constante', () => {

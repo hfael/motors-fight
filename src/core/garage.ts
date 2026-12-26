@@ -1,5 +1,5 @@
 import { MAX_UPGRADE_LEVEL } from './car';
-import type { CarSetup, SaveData, UpgradeKind } from './types';
+import type { CarModel, CarSetup, SaveData, UpgradeKind } from './types';
 
 /** Couleurs de carrosserie, toutes gratuites. */
 export const COLORS: { value: number; label: string }[] = [
@@ -19,6 +19,24 @@ const PRICES: Record<UpgradeKind, readonly number[]> = {
   tires: [300, 700, 1400],
   brakes: [200, 500, 1000],
 };
+
+/** Voitures à acheter. Les autres sont gratuites. */
+export const CAR_PRICES: Partial<Record<CarModel, number>> = { ronin: 500, titan: 1000, monoplace: 1500, nocturne: 2000 };
+
+/** Réglages d'apparence sans effet sur ces voitures : leur dessin est complet d'origine. */
+export const FIXED_LOOKS: Partial<Record<CarModel, readonly (keyof CarSetup)[]>> = {
+  monoplace: ['spoiler', 'kit'],
+  nocturne: ['color', 'spoiler', 'livery', 'kit'],
+};
+
+export const ownsCar = (save: SaveData, model: CarModel): boolean => CAR_PRICES[model] === undefined || save.unlocked.includes(`car-${model}`);
+
+/** Achète une voiture et la choisit. Rend une nouvelle sauvegarde, ou null si c'est impossible. */
+export function buyCar(save: SaveData, model: CarModel): SaveData | null {
+  const price = CAR_PRICES[model];
+  if (price === undefined || ownsCar(save, model) || save.money < price) return null;
+  return { ...save, money: save.money - price, unlocked: [...save.unlocked, `car-${model}`], setup: { ...save.setup, model } };
+}
 
 /** Gains de la 1re à la 4e place. */
 const REWARDS: readonly number[] = [500, 350, 250, 150];
