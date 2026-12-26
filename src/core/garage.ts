@@ -1,0 +1,71 @@
+import { MAX_UPGRADE_LEVEL } from './car';
+import type { CarSetup, SaveData, UpgradeKind } from './types';
+
+/** Couleurs de carrosserie, toutes gratuites. */
+export const COLORS: { value: number; label: string }[] = [
+  { value: 0xe53935, label: 'Rouge' },
+  { value: 0xfb8c00, label: 'Orange' },
+  { value: 0xfdd835, label: 'Jaune' },
+  { value: 0x43a047, label: 'Vert' },
+  { value: 0x1e88e5, label: 'Bleu' },
+  { value: 0x8e24aa, label: 'Violet' },
+  { value: 0xf5f5f5, label: 'Blanc' },
+  { value: 0x263238, label: 'Noir' },
+];
+
+/** Prix pour passer du niveau 0 à 1, puis de 1 à 2, puis de 2 à 3. */
+const PRICES: Record<UpgradeKind, readonly number[]> = {
+  engine: [400, 900, 1800],
+  tires: [300, 700, 1400],
+  brakes: [200, 500, 1000],
+};
+
+/** Gains de la 1re à la 4e place. */
+const REWARDS: readonly number[] = [500, 350, 250, 150];
+
+/** Gain à partir de la 5e place. */
+const FINISH_REWARD = 100;
+
+/** Prix du niveau suivant, ou null au niveau maximal (ou si le niveau est invalide). */
+export function upgradePrice(kind: UpgradeKind, currentLevel: number): number | null {
+  if (currentLevel >= MAX_UPGRADE_LEVEL) return null;
+  return PRICES[kind][currentLevel] ?? null;
+}
+
+/** Achète le niveau suivant. Rend une nouvelle sauvegarde, ou null si c'est impossible. */
+export function buyUpgrade(save: SaveData, kind: UpgradeKind): SaveData | null {
+  const level = save.setup.upgrades[kind];
+  const price = upgradePrice(kind, level);
+  if (price === null || save.money < price) return null;
+  return {
+    ...save,
+    money: save.money - price,
+    setup: {
+      ...save.setup,
+      upgrades: { ...save.setup.upgrades, [kind]: level + 1 },
+    },
+  };
+}
+
+/** Change l'apparence, gratuitement. Un champ absent ou undefined garde sa valeur. */
+export function setAppearance(
+  save: SaveData,
+  change: Partial<Pick<CarSetup, 'color' | 'wheels' | 'spoiler'>>,
+): SaveData {
+  const { setup } = save;
+  return {
+    ...save,
+    setup: {
+      ...setup,
+      color: change.color ?? setup.color,
+      wheels: change.wheels ?? setup.wheels,
+      spoiler: change.spoiler ?? setup.spoiler,
+    },
+  };
+}
+
+/** Gain pour une place à l'arrivée (1 = premier). 0 si la place est invalide. */
+export function raceReward(position: number): number {
+  if (!Number.isInteger(position) || position < 1) return 0;
+  return REWARDS[position - 1] ?? FINISH_REWARD;
+}

@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { computeStats, DEFAULT_SETUP } from './car';
+import { stepCar } from './physics';
+import { advance, formatTime, ranking, startProgress } from './race';
+import type { CarState, DriveInput } from './types';
+
+const stats = computeStats(DEFAULT_SETUP);
+const still: CarState = { x: 0, y: 0, heading: 0, vx: 0, vy: 0 };
+const speed = (c: CarState) => Math.hypot(c.vx, c.vy);
+
+function drive(car: CarState, input: DriveInput, seconds: number, onRoad = true): CarState {
+  for (let t = 0; t < seconds * 60; t++) car = stepCar(car, stats, input, onRoad, 1 / 60);
+  return car;
+}
+
+describe('stepCar', () => {
+  it('atteint sa vitesse maximale sans la dépasser', () => {
+    expect(speed(drive(still, { throttle: 1, brake: 0, steer: 0 }, 5))).toBeCloseTo(stats.maxSpeed);
+  });
+  it('ne tourne pas à l’arrêt et tourne à droite en roulant', () => {
+    expect(drive(still, { throttle: 0, brake: 0, steer: 1 }, 1).heading).toBe(0);
+    expect(drive(still, { throttle: 1, brake: 0, steer: 1 }, 1).heading).toBeGreaterThan(0);
+  });
+  it('ralentit hors piste', () => {
+    const fast = drive(still, { throttle: 1, brake: 0, steer: 0 }, 5);
+    expect(speed(drive(fast, { throttle: 1, brake: 0, steer: 0 }, 3, false))).toBeLessThan(stats.maxSpeed * 0.6);
+  });
+  it('freine jusqu’à l’arrêt puis recule', () => {
+    const fast = drive(still, { throttle: 1, brake: 0, steer: 0 }, 3);
+    expect(drive(fast, { throttle: 0, brake: 1, steer: 0 }, 3).vx).toBeLessThan(0);
+  });
+});
+
+describe('course', () => {
+  const lap = (p = startProgress(0.98), startMs = 0, laps = 3) => {
+    for (let i = 0; i <= 105; i++) p = advance(p, (0.98 + i / 100) % 1, startMs + i * 100, laps);
+    return p;
+  };
+  it('compte un tour complet et son temps', () => {
+    const p = lap();
+    expect(p.laps).toBe(1);
+    expect(p.bestLapMs).toBeGreaterThan(10000);
+  });
+  it('ne compte pas deux fois un tour après une marche arrière', () => {
+    let p = lap();
+    for (const v of [0.02, 0.99, 0.97, 0.99, 0.01, 0.03]) p = advance(p, v, 20000, 3);
+    expect(p.laps).toBe(1);
+  });
+  it('ignore un raccourci', () => {
+    const p = advance(startProgress(0.1), 0.6, 1000, 3);
+    expect(p.total).toBe(0.1);
+  });
+  it('classe les arrivés avant les autres', () => {
+    const base = startProgress(0);
+    expect(ranking([{ ...base, total: 2 }, { ...base, total: 3, finishMs: 900 }, { ...base, total: 3, finishMs: 800 }])).toEqual([2, 1, 0]);
+  });
+  it('affiche les temps', () => {
+    expect(formatTime(83456)).toBe('1:23.45');
+  });
+});
