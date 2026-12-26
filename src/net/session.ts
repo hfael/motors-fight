@@ -21,6 +21,8 @@ export class DuoSession {
         // Seul l'hôte choisit le circuit.
         if (!this.host) this.onStart?.(message.trackId);
       } else {
+        if (message.type === 'ranking' && this.host) return;
+        if (message.type === 'finish' && !this.host) return;
         this.onRaceMessage?.(message);
       }
     });
