@@ -11,6 +11,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 # Sans réseau : le jeu doit démarrer quand même.
 adb shell svc wifi disable
 adb shell svc data disable
+# Le message « plein écran » d'Android cacherait le jeu.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
 adb shell am start -W -n "$app/io.github.hfael.motorsfight.GameActivity"
 sleep 25
