@@ -1,3 +1,4 @@
+import { renderFlutter, renderPop } from './effects';
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES, type EngineProfile } from './engines';
 import type { CarModel } from './types';
@@ -30,6 +31,8 @@ const TURBO_LAG = 0.6;
 /** Écarts minimaux entre deux chocs, et entre deux lâchers de gaz. */
 const MIN_HIT_GAP = 0.1;
 const MIN_LIFT_GAP = 0.6;
+/** Détonations d'échappement fabriquées, de la plus petite à la plus grosse. */
+const POP_SIZES: readonly number[] = [0, 0.25, 0.5, 0.75, 1];
 
 interface Loop {
   rpm: number;
@@ -78,6 +81,8 @@ export class GameSound {
   private readonly ctx: AudioContext;
   private readonly master: GainNode;
   private readonly noise: AudioBuffer;
+  private readonly pops: AudioBuffer[];
+  private readonly flutter: AudioBuffer;
   /** Boucles déjà fabriquées, pour chaque voiture. */
   private readonly loops = new Map<CarModel, Loop[]>();
   private model: CarModel = 'rossa';
@@ -94,6 +99,14 @@ export class GameSound {
     this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.5), ctx.sampleRate);
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+    const store = (wave: Float32Array<ArrayBuffer>): AudioBuffer => {
+      const buffer = ctx.createBuffer(1, wave.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(wave);
+      return buffer;
+    };
+    this.pops = POP_SIZES.map((size) => store(renderPop(ctx.sampleRate, size)));
+    this.flutter = store(renderFlutter(ctx.sampleRate));
   }
 
   /** Choisit le moteur entendu. La première fois, sa fabrication prend une fraction de seconde. */
@@ -306,10 +319,22 @@ export class GameSound {
     }
   }
 
-  /** Une détonation dans l'échappement : un claquement sec et un coup sourd. */
+  /** Une détonation dans l'échappement. Plus elle est forte, plus elle est grosse et grave. */
   private pop(at: number, volume: number): void {
-    this.burst(at, 0.03, 0.8 * volume, 'bandpass', 1900, 900);
-    this.burst(at, 0.08, volume, 'lowpass', 900, 160);
+    const size = clamp01(volume * 0.7 + 0.3 * (Math.random() - 0.5));
+    const buffer = this.pops[Math.round(size * (this.pops.length - 1))]!;
+    this.play(buffer, at, volume, 0.92 + 0.16 * Math.random());
+  }
+
+  /** Joue un son déjà fabriqué. */
+  private play(buffer: AudioBuffer, at: number, volume: number, rate: number): void {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    source.connect(gain).connect(this.master);
+    source.start(at);
   }
 
   /** Bruit du passage de rapport, propre à chaque boîte. */
@@ -333,19 +358,13 @@ export class GameSound {
     }
   }
 
-  /** Décharge du turbo, s'il est chargé : souffle, ou battement « stututu » qui ralentit. */
+  /** Décharge du turbo, s'il est chargé : souffle, ou sifflement haché « stututu ». */
   private release(engine: Engine): void {
     const { release } = engine.profile;
     if (release === 'none' || engine.boost < 0.4) return;
     const now = this.ctx.currentTime;
     if (release === 'whoosh') this.burst(now, 0.32, 0.4 * engine.boost, 'bandpass', 3000, 800);
-    else {
-      let at = now + 0.04;
-      for (let i = 0; i < 7; i++) {
-        this.burst(at, 0.042, 0.9 * engine.boost * 0.84 ** i, 'bandpass', 2400 - 150 * i, 1100 - 60 * i);
-        at += 0.05 + 0.006 * i;
-      }
-    }
+    else this.play(this.flutter, now + 0.03, 0.75 * engine.boost, 0.95 + 0.1 * Math.random());
     engine.boost *= 0.3;
   }
 
