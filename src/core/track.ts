@@ -28,7 +28,7 @@ export const TRACKS: Track[] = [
   {
     id: 'littoral',
     name: 'Littoral',
-    laps: 2,
+    laps: 5,
     roadWidth: 200,
     relief: [[0, 30], [0.05, 25], [0.1, 30], [0.16, 85], [0.2, 60], [0.25, 95], [0.3, 50], [0.36, 80], [0.42, 55], [0.5, 90], [0.56, 60], [0.63, 85], [0.7, 45], [0.76, 60], [0.82, 30], [0.9, 20]],
     centerline: smoothLoop([
@@ -49,7 +49,7 @@ export const TRACKS: Track[] = [
   {
     id: 'zone-industrielle',
     name: 'Zone industrielle',
-    laps: 3,
+    laps: 5,
     roadWidth: 180,
     relief: [[0, 140], [0.05, 150], [0.1, 95], [0.15, 60], [0.22, 90], [0.3, 40], [0.36, 20], [0.45, 80], [0.5, 95], [0.55, 45], [0.6, 95], [0.65, 55], [0.72, 20], [0.8, 50], [0.9, 105]],
     centerline: smoothLoop([
@@ -70,7 +70,7 @@ export const TRACKS: Track[] = [
   {
     id: 'provence',
     name: 'Provence',
-    laps: 2,
+    laps: 5,
     roadWidth: 200,
     relief: [[0, 30], [0.06, 70], [0.12, 15], [0.2, 65], [0.27, 0], [0.35, 60], [0.42, 25], [0.5, 90], [0.56, 55], [0.64, 125], [0.72, 165], [0.78, 105], [0.84, 130], [0.92, 50]],
     centerline: smoothLoop([
@@ -92,7 +92,7 @@ export const TRACKS: Track[] = [
   {
     id: 'montagne',
     name: 'Montagne',
-    laps: 2,
+    laps: 5,
     roadWidth: 180,
     relief: [[0, 120], [0.04, 125], [0.09, 60], [0.14, 0], [0.19, 90], [0.23, 130], [0.3, 240], [0.35, 250], [0.42, 200], [0.5, 140], [0.57, 90], [0.65, 45], [0.7, 20], [0.77, 15], [0.85, 45], [0.92, 85], [0.96, 110]],
     centerline: smoothLoop([

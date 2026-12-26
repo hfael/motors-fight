@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeStats, DEFAULT_SETUP } from './car';
 import { stepCar } from './physics';
-import { advance, formatTime, ranking, startProgress } from './race';
+import { advance, formatTime, lapMessage, ranking, startProgress } from './race';
 import type { CarState, DriveInput } from './types';
 
 const stats = computeStats(DEFAULT_SETUP);
@@ -83,5 +83,16 @@ describe('course', () => {
   });
   it('affiche les temps', () => {
     expect(formatTime(83456)).toBe('1:23.45');
+  });
+});
+
+describe('message de fin de tour', () => {
+  const p = (laps: number, lapStartMs: number, bestLapMs: number | null, finishMs: number | null = null) => ({ ...startProgress(0), laps, lapStartMs, bestLapMs, finishMs });
+
+  it('annonce le tour et son temps, le meilleur tour et le dernier tour', () => {
+    expect(lapMessage(p(0, 0, null), p(0, 0, null), 5)).toBeNull();
+    expect(lapMessage(p(0, 0, null), p(1, 61_000, 61_000), 5)).toBe('Tour 1 bouclé en 1:01.00');
+    expect(lapMessage(p(3, 200_000, 61_000), p(4, 260_000, 60_000), 5)).toBe('Tour 4 bouclé en 1:00.00\nVotre meilleur tour !\nDernier tour');
+    expect(lapMessage(p(4, 260_000, 60_000), p(5, 320_000, 60_000, 320_000), 5)).toBeNull();
   });
 });

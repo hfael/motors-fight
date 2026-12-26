@@ -16,7 +16,7 @@ function simulate(track: Track, level: number, skill: number): { ms: number | nu
   let car: CarState = { ...a, heading: Math.atan2(b.y - a.y, b.x - a.x), vx: 0, vy: 0 };
   let progress = startProgress(0);
   let off = 0;
-  const maxSteps = 60 * 400;
+  const maxSteps = 60 * 600;
   for (let i = 1; i <= maxSteps; i++) {
     const onRoad = nearestOnTrack(track, car).distance <= track.roadWidth / 2;
     if (!onRoad) off++;

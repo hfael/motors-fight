@@ -55,3 +55,13 @@ export function formatTime(ms: number): string {
   const seconds = Math.floor(total / 100) % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}.${String(total % 100).padStart(2, '0')}`;
 }
+
+/** Message affiché quand une voiture vient de boucler un tour. null si rien n'est à dire. */
+export function lapMessage(before: Progress, after: Progress, laps: number): string | null {
+  if (after.laps === before.laps || after.finishMs !== null) return null;
+  const best = before.bestLapMs !== null && after.bestLapMs! < before.bestLapMs;
+  const lines = [`Tour ${after.laps} bouclé en ${formatTime(after.lapStartMs - before.lapStartMs)}`];
+  if (best) lines.push('Votre meilleur tour !');
+  if (after.laps === laps - 1) lines.push('Dernier tour');
+  return lines.join('\n');
+}
