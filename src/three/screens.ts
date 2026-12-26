@@ -5,7 +5,8 @@ import { heightAt, terrainOf } from '../core/terrain';
 import { beside, nearestOnTrack, shapeAt, trackLength } from '../core/track';
 import type { CarState, Point, Track } from '../core/types';
 import { merge, part } from './parts';
-import { filmStage } from './stage';
+import { QUALITY } from './quality';
+import { filmStage, showSnap, snapStage } from './stage';
 import { banner } from './textures';
 
 /** Taille d'un écran géant, au format 16/9 : environ 17 mètres de large. */
@@ -13,6 +14,8 @@ const WIDTH = 210;
 const HEIGHT = 118;
 /** Résolution de l'image filmée. */
 const PIXELS: [number, number] = [512, 288];
+/** La même sur téléphone. */
+const SNAP: [number, number] = [384, 216];
 /** Au-delà, l'écran est trop petit pour qu'on voie l'image bouger : elle reste figée. */
 const VISIBLE = 3600;
 /** Hauteur du pied des écrans : sur le toit des tribunes, et au-dessus de l'enseigne des stands. */
@@ -106,6 +109,8 @@ type Shot = 'roadside' | 'helicopter' | 'ahead';
 /** Écrans géants autour du circuit. Tous montrent la même image, filmée en direct par des caméras de télévision. */
 export class GiantScreens {
   private readonly target = new THREE.WebGLRenderTarget(...PIXELS, { samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  /** Sur téléphone, l'image est copiée de l'écran au lieu d'être filmée à part. */
+  private readonly snap = QUALITY.simple ? new THREE.FramebufferTexture(...SNAP) : null;
   private readonly glass: THREE.InstancedMesh;
   private readonly places: { position: THREE.Vector3; facing: THREE.Vector3 }[] = [];
   private readonly camera = new THREE.PerspectiveCamera(30, 16 / 9, 4, 16000);
@@ -124,7 +129,7 @@ export class GiantScreens {
     this.target.texture.anisotropy = 8;
     const spots = this.place();
     const frames = new THREE.InstancedMesh(frameModel(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true }), spots.length);
-    this.glass = new THREE.InstancedMesh(new THREE.PlaneGeometry(WIDTH, HEIGHT).translate(0, 12 + HEIGHT / 2, 0), new THREE.MeshBasicMaterial({ map: this.target.texture }), spots.length);
+    this.glass = new THREE.InstancedMesh(new THREE.PlaneGeometry(WIDTH, HEIGHT).translate(0, 12 + HEIGHT / 2, 0), this.picture(), spots.length);
     spots.forEach((matrix, i) => {
       frames.setMatrixAt(i, matrix);
       this.glass.setMatrixAt(i, matrix);
@@ -138,6 +143,11 @@ export class GiantScreens {
     const back = new THREE.InstancedMesh(new THREE.PlaneGeometry(WIDTH, WIDTH / 8).rotateY(Math.PI).translate(0, 12 + HEIGHT / 2, -8.2), new THREE.MeshStandardMaterial({ map: banner('MOTORS FIGHT'), roughness: 0.6 }), spots.length);
     spots.forEach((matrix, i) => back.setMatrixAt(i, matrix));
     scene.add(frames, this.glass, back);
+  }
+
+  private picture(): THREE.Material {
+    if (this.snap) return showSnap(new THREE.MeshBasicMaterial(), this.snap);
+    return new THREE.MeshBasicMaterial({ map: this.target.texture });
   }
 
   /** Un écran sur le toit de chaque tribune et un sur les stands, tournés vers les voitures qui arrivent. */
@@ -227,13 +237,15 @@ export class GiantScreens {
     sky?.position.set(this.camera.position.x, this.camera.position.y - 46, this.camera.position.z);
     // Une image ne peut pas se filmer elle-même : les écrans vus à l'image sont éteints.
     this.glass.visible = false;
-    filmStage(this.scene, this.camera, this.target, this.caption);
+    if (this.snap) snapStage(this.scene, this.camera, this.snap, this.caption);
+    else filmStage(this.scene, this.camera, this.target, this.caption);
     this.glass.visible = true;
     if (sky && before) sky.position.copy(before);
   }
 
   dispose(): void {
     this.target.dispose();
+    this.snap?.dispose();
     this.caption.dispose();
   }
 }

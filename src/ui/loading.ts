@@ -7,7 +7,7 @@ export function startRace(scenes: Phaser.Scenes.ScenePlugin | Phaser.Scenes.Scen
   if (cover) return;
   cover = document.createElement('div');
   cover.textContent = 'Préparation du circuit…';
-  cover.style.cssText = 'position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#14171c;color:#fff;font:24px sans-serif';
+  cover.style.cssText = 'position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;background:#14171c;color:#fff;font:24px sans-serif';
   document.body.append(cover);
   // Deux images de délai : le navigateur affiche l'écran d'attente avant le calcul.
   requestAnimationFrame(() => requestAnimationFrame(() => scenes.start('race', data)));

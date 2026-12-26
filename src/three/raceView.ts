@@ -14,7 +14,7 @@ import { createPitCrew, type PitCrew } from './pitCrew';
 import { QUALITY } from './quality';
 import { simplifyCar, simplifyWorld } from './simplify';
 import { GiantScreens } from './screens';
-import { compileStage, disposeScene, environment, filmStage, openAir, renderStage, strained } from './stage';
+import { compileStage, disposeScene, environment, filmStage, openAir, renderStage, showSnap, snapStage, strained } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -87,6 +87,8 @@ export class RaceView {
   /** Ce que voit le rétroviseur, filmé une image sur quatre. */
   private readonly mirror = new THREE.PerspectiveCamera(26, 2.5 / 0.66, 4, 16000);
   private reflection: THREE.WebGLRenderTarget | null = null;
+  /** Le même sur téléphone, copié de l'écran. */
+  private readonly snap = QUALITY.simple ? new THREE.FramebufferTexture(288, 76) : null;
   private frame = 0;
   /** Décor à masquer au loin, sur téléphone : ses carreaux et le rayon d'un objet. */
   private readonly distant: { mesh: THREE.InstancedMesh; size: number }[] = [];
@@ -208,6 +210,11 @@ export class RaceView {
       Object.assign(this.reflection.texture, { colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping });
       this.reflection.texture.repeat.x = -1;
       this.cockpit.reflection.map = this.reflection.texture;
+      if (this.snap) {
+        this.snap.wrapS = THREE.RepeatWrapping;
+        this.snap.repeat.x = -1;
+        showSnap(this.cockpit.reflection, this.snap);
+      }
     }
     this.cockpit.update(steer, this.dash);
     const speed = Math.hypot(car.vx, car.vy);
@@ -220,12 +227,13 @@ export class RaceView {
     this.camera.up.set(0, 1, 0).transformDirection(group.matrixWorld);
     this.camera.lookAt(ahead.applyMatrix4(group.matrixWorld));
     this.camera.up.set(0, 1, 0);
-    if (this.reflection && this.frame % 4 === 3) {
+    if (this.reflection && this.frame % QUALITY.mirrorEvery === 3) {
       this.mirror.position.copy(new THREE.Vector3(-26, 15, 0).applyMatrix4(group.matrixWorld));
       this.mirror.lookAt(new THREE.Vector3(-126, 7, 0).applyMatrix4(group.matrixWorld));
       group.visible = false;
       this.sky?.position.set(this.mirror.position.x, this.mirror.position.y - 46, this.mirror.position.z);
-      filmStage(this.scene, this.mirror, this.reflection);
+      if (this.snap) snapStage(this.scene, this.mirror, this.snap);
+      else filmStage(this.scene, this.mirror, this.reflection);
       group.visible = true;
     }
     this.sky?.position.set(this.camera.position.x, this.camera.position.y - 46, this.camera.position.z);
@@ -317,6 +325,7 @@ export class RaceView {
   dispose(): void {
     this.cockpit?.dispose();
     this.reflection?.dispose();
+    this.snap?.dispose();
     this.screens.dispose();
     disposeScene(this.scene);
   }
