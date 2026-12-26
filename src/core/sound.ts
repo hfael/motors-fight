@@ -1,17 +1,20 @@
-import { renderFlutter, renderPop } from './effects';
+import { renderFlutter, renderOutdoors, renderPop, renderWheelGun } from './effects';
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES, type EngineProfile } from './engines';
 import { clamp01, Gearbox } from './gearbox';
 import type { CarModel } from './types';
 
-/** Volume général, modéré. */
-const MASTER_VOLUME = 0.4;
+/** Volume général, modéré. Le compresseur le remonte un peu. */
+const MASTER_VOLUME = 0.3;
 
 /** Régimes des boucles fabriquées, du ralenti (0) au maximum (1). Entre deux, on passe en fondu. */
 const LOOP_STEPS: readonly number[] = [0, 0.2, 0.45, 0.74, 1];
 
 /** Moteur : part du volume au ralenti. */
 const IDLE_VOLUME = 0.3;
+
+/** Part du son renvoyée par le décor. */
+const ECHO = 0.16;
 
 /** Durées en secondes : montée d'un son, lissage des réglages. */
 const ATTACK = 0.006;
@@ -41,6 +44,10 @@ interface Engine {
   hissGain: GainNode;
   whistleGain: GainNode;
   whineGain: GainNode;
+  wind: BiquadFilterNode;
+  windGain: GainNode;
+  /** Le régime d'un vrai moteur tremble toujours un peu. */
+  tremble: number;
   box: Gearbox;
   /** Accélérateur ouvert au moins une fois depuis le dernier lâcher. */
   loaded: boolean;
@@ -64,6 +71,13 @@ export class GameSound {
   private readonly noise: AudioBuffer;
   private readonly pops: AudioBuffer[];
   private readonly flutter: AudioBuffer;
+  private readonly gun: AudioBuffer;
+  /** Où vont tous les sons : directement, et vers l'écho du décor. */
+  private readonly mix: GainNode;
+  /** Détonations déjà lancées, à annoncer quand on les entendra. */
+  private announced: { at: number; size: number }[] = [];
+  /** Appelée au moment où une détonation s'entend, taille de 0 à 1. Pour les flammes. */
+  onPop: ((size: number) => void) | null = null;
   /** Boucles déjà fabriquées, pour chaque voiture. */
   private readonly loops = new Map<CarModel, Loop[]>();
   private model: CarModel = 'rossa';
@@ -75,7 +89,13 @@ export class GameSound {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = MASTER_VOLUME;
-    this.master.connect(ctx.destination);
+    // Le compresseur retient les pointes quand moteur, chocs et détonations s'ajoutent.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    this.master.connect(limiter).connect(ctx.destination);
 
     this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.5), ctx.sampleRate);
     const samples = this.noise.getChannelData(0);
@@ -88,6 +108,15 @@ export class GameSound {
     };
     this.pops = POP_SIZES.map((size) => store(renderPop(ctx.sampleRate, size)));
     this.flutter = store(renderFlutter(ctx.sampleRate));
+    this.gun = store(renderWheelGun(ctx.sampleRate));
+
+    this.mix = ctx.createGain();
+    this.mix.connect(this.master);
+    const echo = ctx.createConvolver();
+    echo.buffer = store(renderOutdoors(ctx.sampleRate));
+    const wet = ctx.createGain();
+    wet.gain.value = ECHO;
+    this.mix.connect(echo).connect(wet).connect(this.master);
   }
 
   /** Choisit le moteur entendu. La première fois, sa fabrication prend une fraction de seconde. */
@@ -105,6 +134,7 @@ export class GameSound {
     const { profile, box } = engine;
     const dt = Math.min(0.1, now - engine.updatedAt);
     engine.updatedAt = now;
+    this.announce(now);
 
     const shift = box.update(speedRatio, gas, dt);
     if (shift === 'up' && gas > 0.5) this.release(engine);
@@ -116,8 +146,11 @@ export class GameSound {
     if (gas < 0.2 && engine.loaded) this.lift(engine, revs);
     engine.boost += (gas * revs - engine.boost) * (1 - Math.exp(-dt / TURBO_LAG));
 
+    // Il tremble surtout au ralenti.
+    engine.tremble += (Math.random() - 0.5) * 0.4 - engine.tremble * 0.12;
+    const pitch = 1 + engine.tremble * (0.012 - 0.008 * revs);
     engine.loops.forEach((loop, i) => {
-      this.glide(loop.source.playbackRate, rpm / loop.rpm);
+      this.glide(loop.source.playbackRate, (rpm / loop.rpm) * pitch);
       this.glide(loop.gain.gain, loopWeight(engine.loops, rpm, i));
     });
     const load = blip ? Math.max(gas, 0.7) : gas;
@@ -126,13 +159,19 @@ export class GameSound {
     this.glide(engine.gain.gain, shifting ? volume * profile.shiftCut : volume, shifting ? 0.012 : blip ? 0.03 : SMOOTHING);
 
     const boost = engine.boost * profile.turbo;
+    const { turbine } = profile;
     this.glide(engine.hissFilter.frequency, 1500 + 2500 * engine.boost);
-    this.glide(engine.hissGain.gain, 0.06 * boost);
-    this.glide(engine.whistle.frequency, 2200 + 4200 * engine.boost);
-    this.glide(engine.whistleGain.gain, 0.012 * boost * engine.boost);
+    this.glide(engine.hissGain.gain, 0.06 * boost * (1 + 1.5 * turbine));
+    // Un réacteur siffle plus grave qu'un turbo, et bien plus fort.
+    this.glide(engine.whistle.frequency, (2200 + 4200 * engine.boost) * (1 - 0.55 * turbine));
+    this.glide(engine.whistleGain.gain, 0.012 * boost * (engine.boost + 2.5 * turbine));
     // Les pignons sifflent avec la vitesse de la voiture, à une hauteur qui dépend du rapport.
     this.glide(engine.whine.frequency, 150 + 2100 * box.speed * (1 - 0.05 * box.gear));
     this.glide(engine.whineGain.gain, 0.02 * profile.whine * box.speed);
+    // L'air et les pneus : on les entend surtout à grande vitesse, gaz coupés.
+    const pace = clamp01(speedRatio);
+    this.glide(engine.wind.frequency, 250 + 900 * pace);
+    this.glide(engine.windGain.gain, 0.16 * pace ** 2);
   }
 
   /** Bip du compte à rebours, plus aigu et plus long au départ. */
@@ -159,6 +198,11 @@ export class GameSound {
     thump.stop(now + duration);
   }
 
+  /** Visseuse pneumatique, au changement d'une roue. */
+  wheelGun(): void {
+    this.play(this.gun, this.ctx.currentTime, 0.4, 0.94 + 0.12 * Math.random());
+  }
+
   /** Courte mélodie d'arrivée : montante en cas de victoire, descendante sinon. */
   finish(won: boolean): void {
     const melody = won ? [523.25, 659.25, 783.99, 1046.5] : [392, 349.23, 293.66];
@@ -178,9 +222,10 @@ export class GameSound {
   /** Coupe le moteur. Une mélodie ou un choc en cours va jusqu'au bout. */
   stop(): void {
     if (!this.engine) return;
-    const { loops, hiss, whistle, whine, gain, hissGain, whistleGain, whineGain } = this.engine;
+    const { loops, hiss, whistle, whine, gain, hissGain, whistleGain, whineGain, windGain } = this.engine;
     this.engine = null;
-    for (const node of [gain, hissGain, whistleGain, whineGain]) this.glide(node.gain, 0);
+    this.announced = [];
+    for (const node of [gain, hissGain, whistleGain, whineGain, windGain]) this.glide(node.gain, 0);
     const end = this.ctx.currentTime + SMOOTHING * 10;
     for (const source of [...loops.map((loop) => loop.source), hiss, whistle, whine]) source.stop(end);
   }
@@ -213,7 +258,7 @@ export class GameSound {
     filter.type = 'lowpass';
     filter.frequency.value = 700;
     const gain = silent();
-    filter.connect(gain).connect(this.master);
+    filter.connect(gain).connect(this.mix);
 
     // Les boucles partent ensemble et tournent au même régime : leurs explosions restent alignées.
     const loops = this.loopsFor(this.model).map(({ rpm, buffer }) => {
@@ -234,7 +279,12 @@ export class GameSound {
     hissFilter.type = 'bandpass';
     hissFilter.frequency.value = 1500;
     const hissGain = silent();
-    hiss.connect(hissFilter).connect(hissGain).connect(this.master);
+    hiss.connect(hissFilter).connect(hissGain).connect(this.mix);
+    const wind = ctx.createBiquadFilter();
+    wind.type = 'lowpass';
+    wind.frequency.value = 250;
+    const windGain = silent();
+    hiss.connect(wind).connect(windGain).connect(this.mix);
     hiss.start();
 
     const tone = (type: OscillatorType, hz: number): [OscillatorNode, GainNode] => {
@@ -242,7 +292,7 @@ export class GameSound {
       osc.type = type;
       osc.frequency.value = hz;
       const toneGain = silent();
-      osc.connect(toneGain).connect(this.master);
+      osc.connect(toneGain).connect(this.mix);
       osc.start();
       return [osc, toneGain];
     };
@@ -251,7 +301,7 @@ export class GameSound {
 
     return {
       profile, loops, hiss, whistle, whine, filter, gain, hissFilter, hissGain, whistleGain, whineGain,
-      box: new Gearbox(profile), loaded: false, boost: 0, updatedAt: ctx.currentTime,
+      wind, windGain, tremble: 0, box: new Gearbox(profile), loaded: false, boost: 0, updatedAt: ctx.currentTime,
     };
   }
 
@@ -276,6 +326,15 @@ export class GameSound {
     const size = clamp01(volume * 0.7 + 0.3 * (Math.random() - 0.5));
     const buffer = this.pops[Math.round(size * (this.pops.length - 1))]!;
     this.play(buffer, at, volume, 0.92 + 0.16 * Math.random());
+    this.announced.push({ at, size });
+  }
+
+  /** Signale les détonations dont l'heure est venue. */
+  private announce(now: number): void {
+    const due = this.announced.filter(({ at }) => at <= now);
+    if (due.length === 0) return;
+    this.announced = this.announced.filter(({ at }) => at > now);
+    for (const { size } of due) this.onPop?.(size);
   }
 
   /** Joue un son déjà fabriqué. */
@@ -285,7 +344,7 @@ export class GameSound {
     source.playbackRate.value = rate;
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
-    source.connect(gain).connect(this.master);
+    source.connect(gain).connect(this.mix);
     source.start(at);
   }
 
@@ -312,11 +371,11 @@ export class GameSound {
 
   /** Décharge du turbo, s'il est chargé : souffle, ou sifflement haché « stututu ». */
   private release(engine: Engine): void {
-    const { release } = engine.profile;
+    const { release, releaseVolume } = engine.profile;
     if (release === 'none' || engine.boost < 0.4) return;
     const now = this.ctx.currentTime;
-    if (release === 'whoosh') this.burst(now, 0.32, 0.4 * engine.boost, 'bandpass', 3000, 800);
-    else this.play(this.flutter, now + 0.03, 0.75 * engine.boost, 0.95 + 0.1 * Math.random());
+    if (release === 'whoosh') this.burst(now, 0.32 + 0.12 * (releaseVolume - 1), 0.4 * releaseVolume * engine.boost, 'bandpass', 3000, 800);
+    else this.play(this.flutter, now + 0.03, 0.75 * releaseVolume * engine.boost, 0.95 + 0.1 * Math.random());
     engine.boost *= 0.3;
   }
 
@@ -350,7 +409,7 @@ export class GameSound {
     node.gain.linearRampToValueAtTime(volume, start + ATTACK);
     node.gain.exponentialRampToValueAtTime(volume * 0.01, start + duration - ATTACK);
     node.gain.linearRampToValueAtTime(0, start + duration);
-    node.connect(this.master);
+    node.connect(this.mix);
     return node;
   }
 

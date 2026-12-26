@@ -116,6 +116,7 @@ export class RaceScene extends Phaser.Scene {
       this.audio?.setMuted(this.muted);
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
+    if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
     this.audio?.setCar(this.save.setup.model);
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
@@ -149,6 +150,8 @@ export class RaceScene extends Phaser.Scene {
       const speed = Math.hypot(r.state.vx, r.state.vy);
       const drop = (r.lastSpeed - speed) / Math.max(dt, 1e-3);
       r.lastSpeed = speed;
+      // Pour le joueur, les flammes suivent les détonations qu'on entend.
+      if (i === 0 && this.audio) return;
       if (speed > 170 && drop > 60 && Math.random() < dt * 9) this.view.flame(i, 0.3 + Math.random() * 0.7);
     });
   }

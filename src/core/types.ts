@@ -2,7 +2,7 @@
 
 export type UpgradeKind = 'engine' | 'tires' | 'brakes';
 /** Silhouettes inspirées de voitures connues, sous des noms inventés. */
-export type CarModel = 'kurve' | 'rossa' | 'toro' | 'apex';
+export type CarModel = 'kurve' | 'rossa' | 'toro' | 'apex' | 'ronin' | 'titan' | 'monoplace' | 'nocturne';
 export type Livery = 'none' | 'stripes' | 'bicolor' | 'racing';
 export type BodyKit = 'none' | 'street' | 'race';
 export type WheelStyle = 'classic' | 'sport' | 'star';

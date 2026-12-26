@@ -12,7 +12,7 @@ export const DEFAULT_SETUP: CarSetup = {
   upgrades: { engine: 0, tires: 0, brakes: 0 },
 };
 
-const MODELS: readonly CarModel[] = ['kurve', 'rossa', 'toro', 'apex'];
+const MODELS: readonly CarModel[] = ['kurve', 'rossa', 'toro', 'apex', 'ronin', 'titan', 'monoplace', 'nocturne'];
 const LIVERIES: readonly Livery[] = ['none', 'stripes', 'bicolor', 'racing'];
 const KITS: readonly BodyKit[] = ['none', 'street', 'race'];
 

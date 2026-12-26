@@ -90,7 +90,7 @@ export class DuoScene extends Phaser.Scene {
     const save = loadSave();
     this.view ??= new GarageView();
     this.view.setCar(save.setup);
-    modelPicker(this, 960, 320, save.setup.model, (model) => {
+    modelPicker(this, 960, 320, save, (model) => {
       const next = setAppearance(save, { model });
       writeSave(next);
       session.link.send({ type: 'hello', setup: next.setup });

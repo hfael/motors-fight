@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from './car';
-import { buyUpgrade, COLORS, raceReward, setAppearance, upgradePrice } from './garage';
+import { buyCar, buyUpgrade, CAR_PRICES, COLORS, ownsCar, raceReward, setAppearance, upgradePrice } from './garage';
 import type { SaveData, UpgradeKind } from './types';
 
 const KINDS: UpgradeKind[] = ['engine', 'tires', 'brakes'];
@@ -115,5 +115,25 @@ describe('raceReward', () => {
     const cheapest = Math.min(...KINDS.map((kind) => upgradePrice(kind, 0)!));
     expect(2 * raceReward(99)).toBeGreaterThanOrEqual(cheapest);
     expect(raceReward(1)).toBeGreaterThanOrEqual(cheapest);
+  });
+});
+
+describe('buyCar', () => {
+  it('débite le prix, débloque la voiture et la choisit', () => {
+    const next = buyCar(makeSave(1200), 'titan')!;
+    expect(next.money).toBe(200);
+    expect(next.setup.model).toBe('titan');
+    expect(ownsCar(next, 'titan')).toBe(true);
+    expect(ownsCar(next, 'ronin')).toBe(false);
+  });
+
+  it('refuse sans assez de crédits, deux fois la même, ou une voiture gratuite', () => {
+    expect(buyCar(makeSave(499), 'ronin')).toBeNull();
+    expect(buyCar(buyCar(makeSave(5000), 'ronin')!, 'ronin')).toBeNull();
+    expect(buyCar(makeSave(5000), 'rossa')).toBeNull();
+  });
+
+  it('suit les prix demandés', () => {
+    expect(CAR_PRICES).toEqual({ ronin: 500, titan: 1000, monoplace: 1500, nocturne: 2000 });
   });
 });
