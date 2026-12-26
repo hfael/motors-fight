@@ -20,6 +20,7 @@ import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveD
 import { WHEEL_GUNS } from '../three/pitCrew';
 import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
+import { openPauseMenu } from '../ui/pauseMenu';
 import { createSpeedometer } from '../ui/speedometer';
 import { textButton } from '../ui/textButton';
 
@@ -76,6 +77,8 @@ export class RaceScene extends Phaser.Scene {
   /** Un seul pour toutes les courses. null si le navigateur n'a pas Web Audio. */
   private audio: GameSound | null = null;
   private muted = false;
+  /** Menu pause ouvert, ou null. */
+  private pauseMenu: ReturnType<typeof openPauseMenu> | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
@@ -102,6 +105,7 @@ export class RaceScene extends Phaser.Scene {
     this.officialPosition = null;
     this.stepCount = 0;
     this.notice = '';
+    this.pauseMenu = null;
     this.duo = data.duo ? duoSession() : null;
 
     this.createRacers();
@@ -114,8 +118,8 @@ export class RaceScene extends Phaser.Scene {
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
     this.input.keyboard!.on('keydown-M', (event: KeyboardEvent) => {
       if (event.repeat) return;
-      this.muted = !this.muted;
-      this.audio?.setMuted(this.muted);
+      this.toggleSound();
+      this.pauseMenu?.showSound(this.muted);
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
     if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
@@ -126,10 +130,49 @@ export class RaceScene extends Phaser.Scene {
       this.view.dispose();
       hideStage();
     });
-    this.input.keyboard!.once('keydown-ESC', () => this.quit());
+    const pauseKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (this.over) {
+        if (event.key === 'Escape') this.quit();
+      } else this.togglePause();
+    };
+    this.input.keyboard!.on('keydown-ESC', pauseKey).on('keydown-P', pauseKey);
+    textButton(this, 1216, 36, 'Pause', () => this.togglePause()).setFontSize(20).setPadding(16, 8).setScrollFactor(0).setDepth(12);
+  }
+
+  private toggleSound(): boolean {
+    this.muted = !this.muted;
+    this.audio?.setMuted(this.muted);
+    return this.muted;
+  }
+
+  /** Seul, la course s'arrête vraiment. En duo elle continue, car l'ami roule toujours. */
+  private togglePause(): void {
+    if (this.over) return;
+    if (this.pauseMenu) {
+      this.closePause();
+      return;
+    }
+    if (!this.duo?.open) this.audio?.stop();
+    this.pauseMenu = openPauseMenu(this, this.muted, {
+      resume: () => this.closePause(),
+      restart: this.duo?.open ? undefined : () => this.scene.restart({ trackId: this.track.id }),
+      toggleSound: () => this.toggleSound(),
+      quit: () => this.quit(),
+    });
+  }
+
+  private closePause(): void {
+    this.pauseMenu?.close();
+    this.pauseMenu = null;
   }
 
   update(_time: number, delta: number): void {
+    if (this.pauseMenu && !this.duo?.open) {
+      // Image figée, mais redessinée pour suivre la taille de la fenêtre.
+      this.view.redraw();
+      return;
+    }
     this.accumulator += Math.min(delta / 1000, 0.1);
     while (this.accumulator >= STEP) {
       this.accumulator -= STEP;
@@ -234,6 +277,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private playerInput(): DriveInput {
+    if (this.pauseMenu) return { throttle: 0, brake: 0, steer: 0 };
     const k = this.keys;
     const left = k.LEFT.isDown || k.Q.isDown || k.A.isDown;
     const right = k.RIGHT.isDown || k.D.isDown;
@@ -375,6 +419,8 @@ export class RaceScene extends Phaser.Scene {
 
   /** L'ordinateur reprend les voitures de l'ami parti, pour finir la course. */
   private friendLeft(): void {
+    // Le menu d'un duo n'arrête pas la course : on le ferme pour qu'elle ne se fige pas d'un coup.
+    this.closePause();
     for (const r of this.racers) {
       if (r.control !== 'remote') continue;
       r.control = 'ai';
@@ -457,7 +503,7 @@ export class RaceScene extends Phaser.Scene {
     if (zone === 'box') return 'Freinez jusqu’à l’arrêt';
     if (zone === 'limited') return 'Arrêtez-vous dans un cadre jaune, devant un garage';
     if (zone === 'lane') return 'Entrée des stands';
-    if (this.clockMs > 1500 && this.clockMs < 9000) return 'Un arrêt aux stands obligatoire, au tour de votre choix';
+    if (this.clockMs > 1500 && this.clockMs < 9000) return 'Un arrêt aux stands est obligatoire';
     if (progress.laps === this.track.laps - 1) return `Dernier tour : sans arrêt aux stands, ${PENALTY_MS / 1000} s de pénalité`;
     return '';
   }
@@ -487,6 +533,7 @@ export class RaceScene extends Phaser.Scene {
   private finish(standings?: DuoStanding[]): void {
     if (this.over) return;
     this.over = true;
+    this.closePause();
     this.audio?.stop();
     const { id, progress, pit } = this.racers[0];
     const penalty = !pit.done;
