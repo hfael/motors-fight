@@ -1,5 +1,5 @@
 import { Peer, type DataConnection } from 'peerjs';
-import { MAX_UPGRADE_LEVEL } from '../core/car';
+import { MAX_UPGRADE_LEVEL, SPOILER_STYLES, WHEEL_STYLES } from '../core/car';
 import type { CarSetup, CarState } from '../core/types';
 
 export type DuoCarState = CarState & {
@@ -29,7 +29,7 @@ export interface DuoLink {
 
 const TIMEOUT_MS = 15_000;
 const CLOSE_MESSAGE = '{"type":"disconnect"}';
-const PREFIX = 'motors-fight-duo-v7-';
+const PREFIX = 'motors-fight-duo-v8-';
 const CODE = /^[a-f0-9]{12}$/;
 const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
 const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';
@@ -45,8 +45,8 @@ const identifier = (value: unknown): value is string =>
 function validSetup(value: unknown): boolean {
   if (!record(value) || !record(value.upgrades)) return false;
   return integerIn(value.color, 0, 0xffffff) &&
-    (value.wheels === 'classic' || value.wheels === 'sport' || value.wheels === 'star') &&
-    (value.spoiler === 'none' || value.spoiler === 'small' || value.spoiler === 'large') &&
+    WHEEL_STYLES.some((style) => style === value.wheels) &&
+    SPOILER_STYLES.some((style) => style === value.spoiler) &&
     integerIn(value.upgrades.engine, 0, MAX_UPGRADE_LEVEL) &&
     integerIn(value.upgrades.tires, 0, MAX_UPGRADE_LEVEL) &&
     integerIn(value.upgrades.brakes, 0, MAX_UPGRADE_LEVEL);

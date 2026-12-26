@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from './car';
+import { completeSetup, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from './car';
 import { buyCar, buyUpgrade, CAR_PRICES, COLORS, hasBought, raceReward, setAppearance, upgradePrice } from './garage';
-import type { SaveData, UpgradeKind } from './types';
+import { newSave } from './save';
+import type { CarSetup, SaveData, UpgradeKind } from './types';
 
 const KINDS: UpgradeKind[] = ['engine', 'tires', 'brakes'];
 
@@ -24,10 +25,10 @@ function makeSave(money: number, level = 0): SaveData {
 }
 
 describe('COLORS', () => {
-  it('propose 8 couleurs distinctes', () => {
-    expect(COLORS).toHaveLength(8);
-    expect(new Set(COLORS.map((c) => c.value)).size).toBe(8);
-    expect(new Set(COLORS.map((c) => c.label)).size).toBe(8);
+  it('propose 16 couleurs distinctes', () => {
+    expect(COLORS).toHaveLength(16);
+    expect(new Set(COLORS.map((c) => c.value)).size).toBe(16);
+    expect(new Set(COLORS.map((c) => c.label)).size).toBe(16);
   });
 
   it('contient la couleur de départ', () => {
@@ -135,5 +136,19 @@ describe('buyCar', () => {
 
   it('suit les prix demandés', () => {
     expect(CAR_PRICES).toEqual({ ronin: 500, titan: 1000, monoplace: 1500, nocturne: 2000 });
+  });
+});
+
+describe('réglages facultatifs', () => {
+  it('se posent, puis reviennent à leur aspect d’origine', () => {
+    const save = newSave();
+    const dressed = setAppearance(save, { neon: 0x00d5ff, number: 23, kit: 'wide', finish: 'pearl' });
+    expect(dressed.setup).toMatchObject({ neon: 0x00d5ff, number: 23, kit: 'wide', finish: 'pearl', model: save.setup.model });
+    expect(setAppearance(dressed, { neon: undefined }).setup).toMatchObject({ neon: undefined, number: 23 });
+  });
+
+  it('oublie ce qui est inconnu dans une sauvegarde ou chez un autre joueur', () => {
+    const odd = { number: 1234, neon: -1, finish: 'boue', wheels: 'carré', spoiler: 'mesh', rim: 'gold' } as unknown as Partial<CarSetup>;
+    expect(completeSetup(odd)).toMatchObject({ number: undefined, neon: undefined, finish: undefined, wheels: 'classic', spoiler: 'none', rim: 'gold' });
   });
 });

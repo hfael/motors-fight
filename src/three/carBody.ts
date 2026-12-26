@@ -217,9 +217,14 @@ export class Pen {
     });
   }
 
-  /** Peinture sans vernis, à choisir avant de dessiner. */
-  makeMatte(): void {
-    this.looks.paint = { ...this.looks.paint, clearcoat: 0, roughness: 0.62, metalness: 0.35 };
+  /** Retire le vernis de tout ce qui n'est pas la peinture. */
+  dull(): void {
+    for (const name of Object.keys(LOOKS) as (keyof typeof LOOKS)[]) this.looks[name] = { ...this.looks[name], clearcoat: 0 };
+  }
+
+  /** Aspect de la peinture, à choisir avant de dessiner. */
+  setPaint(look: Omit<Look, 'color' | 'glow'>): void {
+    this.looks.paint = { ...this.looks.paint, ...look };
     this.each('paint', (c) => c.fillRect(0, 0, ...this.size));
   }
 
@@ -330,6 +335,19 @@ export class CarBody {
     const [t2, t3] = [t * t, t * t * t];
     const [z, y] = [0, 1].map((k) => (2 * t3 - 3 * t2 + 1) * b[k] + (t3 - 2 * t2 + t) * m0[k] + (3 * t2 - 2 * t3) * c[k] + (t3 - t2) * m1[k]);
     return new THREE.Vector3(this.bend(x, z), y, z);
+  }
+
+  /** Point du flanc droit à cette abscisse et à cette hauteur réelles. */
+  onSide(x: number, y: number): THREE.Vector3 {
+    const s = this.unbend(x, 9.5);
+    const p = this.section(s);
+    let [low, high] = [0, 3.8];
+    for (let i = 0; i < 18; i++) {
+      const middle = (low + high) / 2;
+      if (this.on(p, s, middle).y < y) low = middle;
+      else high = middle;
+    }
+    return this.on(p, s, (low + high) / 2);
   }
 
   /** Point posé à une petite distance au-dessus de la tôle. */

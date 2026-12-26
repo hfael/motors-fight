@@ -3,10 +3,12 @@
 export type UpgradeKind = 'engine' | 'tires' | 'brakes';
 /** Silhouettes inspirées de voitures connues, sous des noms inventés. */
 export type CarModel = 'kurve' | 'rossa' | 'toro' | 'apex' | 'ronin' | 'titan' | 'monoplace' | 'nocturne';
-export type Livery = 'none' | 'stripes' | 'bicolor' | 'racing';
-export type BodyKit = 'none' | 'street' | 'race';
-export type WheelStyle = 'classic' | 'sport' | 'star';
-export type SpoilerStyle = 'none' | 'small' | 'large';
+export type Livery = 'none' | 'stripes' | 'bicolor' | 'racing' | 'flames' | 'camo';
+export type BodyKit = 'none' | 'street' | 'race' | 'wide' | 'extreme';
+export type WheelStyle = 'classic' | 'sport' | 'star' | 'mesh' | 'turbine';
+export type RimColor = 'silver' | 'black' | 'gold' | 'white' | 'red' | 'body';
+export type PaintFinish = 'gloss' | 'matte' | 'metal' | 'pearl' | 'chrome';
+export type SpoilerStyle = 'none' | 'duck' | 'small' | 'large' | 'double';
 
 /** Ce que le joueur choisit au garage. Les niveaux vont de 0 à MAX_UPGRADE_LEVEL. */
 export interface CarSetup {
@@ -17,6 +19,15 @@ export interface CarSetup {
   spoiler: SpoilerStyle;
   livery: Livery;
   kit: BodyKit;
+  /** Réglages facultatifs : absents, la voiture garde son aspect d'origine. */
+  finish?: PaintFinish;
+  rim?: RimColor;
+  /** Couleur de la décoration, des étriers et de l'éclairage sous la voiture. */
+  accent?: number;
+  caliper?: number;
+  neon?: number;
+  /** Numéro de course, de 1 à 99. */
+  number?: number;
   upgrades: Record<UpgradeKind, number>;
 }
 

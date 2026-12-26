@@ -1,4 +1,4 @@
-import { COLORS } from './garage';
+import { ALL_CARS_OPEN, COLORS } from './garage';
 import type { BodyKit, CarSetup, Livery, SaveData } from './types';
 
 /** Élément d'apparence gagné sur un circuit. `id` est la valeur gardée dans SaveData.unlocked. */
@@ -43,8 +43,12 @@ export function unlockRewards(save: SaveData, trackId: string, position: number)
 export function isUnlocked(save: SaveData, kind: Reward['kind'], value: Reward['value']): boolean {
   const reward = REWARDS.find((r) => r.kind === kind && r.value === value);
   if (reward) return save.unlocked.includes(reward.id);
-  return kind === 'color' ? COLORS.some((c) => c.value === value) : value === 'none';
+  // Une livrée ou un kit qui ne se gagne sur aucun circuit est libre.
+  return kind === 'color' ? COLORS.some((c) => c.value === value) : true;
 }
+
+/** Comme isUnlocked, mais tout est ouvert pendant les essais. */
+export const canUse = (save: SaveData, kind: Reward['kind'], value: Reward['value']): boolean => ALL_CARS_OPEN || isUnlocked(save, kind, value);
 
 /** Pose un élément gagné sur la voiture, ou null s'il n'est pas débloqué. */
 export function applyReward(save: SaveData, reward: Reward): SaveData | null {
