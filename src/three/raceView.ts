@@ -74,8 +74,9 @@ export class RaceView {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
     this.sun = addLights(this.scene, 700);
-    this.cars = setups.map((setup) => {
-      const group = createCar(setup);
+    this.cars = setups.map((setup, i) => {
+      // Les adversaires sont dessinés plus simplement : à douze, l'image reste fluide.
+      const group = createCar(setup, i === 0 ? 1 : 0.5);
       group.rotation.order = 'YZX';
       // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
       group.traverse((o) => {

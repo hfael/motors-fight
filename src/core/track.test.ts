@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiInput } from './ai';
+import { aiInput, chooseLine } from './ai';
 import { keepInside } from './barriers';
 import { computeStats, DEFAULT_SETUP } from './car';
 import { stepCar } from './physics';
@@ -75,5 +75,29 @@ describe.each(TRACKS)('circuit $name', (track) => {
     expect(slow.ms).not.toBeNull();
     expect(fast.ms!).toBeLessThan(slow.ms!);
     expect(fast.offRoad).toBeLessThan(0.02);
+  });
+});
+
+describe('chooseLine', () => {
+  const track = TRACKS[0];
+  const me = { along: 500, offset: 0, speed: 400 };
+
+  it('garde sa ligne quand la piste est libre', () => {
+    expect(chooseLine(track, me, [], 14)).toEqual({ lane: 14, limit: Infinity });
+    expect(chooseLine(track, me, [{ along: 420, offset: 0, speed: 400 }], 0).limit).toBe(Infinity);
+  });
+
+  it('déboîte derrière une voiture plus lente, même de part et d’autre de la ligne de départ', () => {
+    for (const along of [500, trackLength(track) - 30]) {
+      const { lane, limit } = chooseLine(track, { ...me, along }, [{ along: along + 100, offset: 0, speed: 250 }], 0);
+      expect(Math.abs(lane)).toBeGreaterThanOrEqual(46);
+      expect(Math.abs(lane)).toBeLessThan(track.roadWidth / 2);
+      expect(limit).toBe(Infinity);
+    }
+  });
+
+  it('ralentit si toute la largeur est prise', () => {
+    const wall = [-60, 0, 60].map((offset) => ({ along: 580, offset, speed: 250 }));
+    expect(chooseLine(track, me, wall, 0).limit).toBeLessThan(300);
   });
 });

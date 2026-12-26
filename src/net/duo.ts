@@ -29,7 +29,9 @@ export interface DuoLink {
 
 const TIMEOUT_MS = 15_000;
 const CLOSE_MESSAGE = '{"type":"disconnect"}';
-const PREFIX = 'motors-fight-duo-v8-';
+const PREFIX = 'motors-fight-duo-v9-';
+/** Voitures dans une course. */
+const MAX_CARS = 12;
 const CODE = /^[a-f0-9]{12}$/;
 const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
 const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';
@@ -68,12 +70,12 @@ function validMessage(value: unknown): value is DuoMessage {
     case 'hello': return validSetup(value.setup);
     case 'start': return identifier(value.trackId);
     case 'state':
-      return Array.isArray(value.cars) && value.cars.length >= 1 && value.cars.length <= 4 &&
+      return Array.isArray(value.cars) && value.cars.length >= 1 && value.cars.length <= MAX_CARS &&
         value.cars.every(validCar) && new Set(value.cars.map(car => car.id)).size === value.cars.length;
     case 'finish': return finite(value.timeMs) && value.timeMs >= 0;
     case 'ranking': {
       const { standings } = value;
-      return Array.isArray(standings) && standings.length >= 2 && standings.length <= 4 &&
+      return Array.isArray(standings) && standings.length >= 2 && standings.length <= MAX_CARS &&
         standings.every(validStanding) && new Set(standings.map(entry => entry.id)).size === standings.length &&
         standings.every((entry, index) => index === 0 || standings[index - 1].timeMs <= entry.timeMs);
     }

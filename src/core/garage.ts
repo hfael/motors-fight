@@ -53,10 +53,10 @@ export function buyCar(save: SaveData, model: CarModel): SaveData | null {
   return { ...save, money: save.money - price, unlocked: [...save.unlocked, `car-${model}`], setup: { ...save.setup, model } };
 }
 
-/** Gains de la 1re à la 4e place. */
-const REWARDS: readonly number[] = [500, 350, 250, 150];
+/** Gains de la 1re à la 11e place. */
+const REWARDS: readonly number[] = [500, 380, 300, 250, 220, 190, 170, 150, 135, 120, 110];
 
-/** Gain à partir de la 5e place. */
+/** Gain à partir de la 12e place. */
 const FINISH_REWARD = 100;
 
 /** Prix du niveau suivant, ou null au niveau maximal (ou si le niveau est invalide). */
