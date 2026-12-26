@@ -91,6 +91,11 @@ public class GameActivity extends Activity {
 
     /** Le jeu sait quoi fermer. Il répond faux au menu principal : l'application passe alors en arrière-plan. */
     private void goBack() {
+        // Depuis la page de confidentialité, on revient au jeu.
+        if (web.canGoBack()) {
+            web.goBack();
+            return;
+        }
         web.evaluateJavascript("window.motorsBack ? window.motorsBack() : false", answer -> {
             if (!"true".equals(answer)) moveTaskToBack(true);
         });

@@ -65,3 +65,22 @@ jobs:
         with:
           name: essai
           path: essai/
+
+  # Fichiers à télécharger : l'application d'essai pour un téléphone, le fichier du Play Store et les images de l'essai.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          mv "$(find motors-fight-android -name '*.apk')" motors-fight-essai.apk
+          mv "$(find motors-fight-android -name '*.aab')" motors-fight-play-store-non-signe.aab
+          mv "$(find motors-fight-android -name 'lint-results-debug.txt')" essai/verifications.txt
+          zip -qj essai.zip essai/*
+          gh release view android-essai || gh release create android-essai --prerelease --target "$GITHUB_SHA" --title "Application Android, version d'essai" --notes "Ouvrez motors-fight-essai.apk sur un téléphone Android pour l'installer."
+          gh release upload android-essai motors-fight-essai.apk motors-fight-play-store-non-signe.aab essai.zip --clobber

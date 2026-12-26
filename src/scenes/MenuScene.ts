@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { formatTime } from '../core/race';
 import { loadSave } from '../core/save';
 import { TRACKS } from '../core/track';
+import { APP } from '../ui/app';
 import { reloadIfStale } from '../ui/freshVersion';
 import { setBackdrop } from '../ui/backdrop';
 import { textButton } from '../ui/textButton';
@@ -42,6 +43,11 @@ export class MenuScene extends Phaser.Scene {
       const detail = best ? `${track.laps} tours, meilleur tour ${formatTime(best)}` : `${track.laps} tours`;
       this.add.text(x, y + 46, detail, { ...style, fontSize: '18px' }).setOrigin(0.5);
     });
+    // Le Play Store demande ce lien dans l'application.
+    if (APP) {
+      this.add.text(1264, 24, 'Confidentialité', { ...style, fontSize: '20px', padding: { x: 12, y: 12 } }).setOrigin(1, 0).setInteractive()
+        .on('pointerup', () => location.assign('https://hfael.github.io/motors-fight/confidentialite.html'));
+    }
     textButton(this, 520, 615, 'Garage', () => this.scene.start('garage'));
     textButton(this, 750, 615, 'Jouer en duo', () => this.scene.start('duo'));
     const help = TOUCH
