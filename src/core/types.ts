@@ -63,6 +63,8 @@ export interface Track {
   roadWidth: number;
   /** Ligne centrale fermée, dans le sens de la course. Le départ est au premier point. */
   centerline: Point[];
+  /** Relief le long du tour : avancement de 0 à 1, puis hauteur. */
+  relief: [progress: number, height: number][];
 }
 
 export interface RaceResult {
@@ -79,6 +81,8 @@ export interface SaveData {
   setup: CarSetup;
   /** Meilleur tour par identifiant de circuit, en millisecondes. */
   bestLaps: Record<string, number>;
+  /** Version des tracés sur lesquels les records ont été faits. */
+  layout?: number;
   /** Éléments gagnés en course, voir rewards.ts. */
   unlocked: string[];
 }

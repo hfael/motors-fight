@@ -8,8 +8,8 @@ const stats = computeStats(DEFAULT_SETUP);
 const still: CarState = { x: 0, y: 0, heading: 0, vx: 0, vy: 0 };
 const speed = (c: CarState) => Math.hypot(c.vx, c.vy);
 
-function drive(car: CarState, input: DriveInput, seconds: number, onRoad = true): CarState {
-  for (let t = 0; t < seconds * 60; t++) car = stepCar(car, stats, input, onRoad, 1 / 60);
+function drive(car: CarState, input: DriveInput, seconds: number, onRoad = true, slope = 0): CarState {
+  for (let t = 0; t < seconds * 60; t++) car = stepCar(car, stats, input, onRoad, 1 / 60, slope);
   return car;
 }
 
@@ -40,6 +40,17 @@ describe('stepCar', () => {
   it('freine jusqu’à l’arrêt puis recule', () => {
     const fast = drive(still, { throttle: 1, brake: 0, steer: 0 }, 3);
     expect(drive(fast, { throttle: 0, brake: 1, steer: 0 }, 3).vx).toBeLessThan(0);
+  });
+  it('ralentit en montée et prend de la vitesse en descente', () => {
+    const full = { throttle: 1, brake: 0, steer: 0 };
+    const [up, flat, down] = [0.1, 0, -0.1].map((slope) => speed(drive(still, full, 8, true, slope)));
+    expect(up).toBeLessThan(flat * 0.96);
+    expect(down).toBeGreaterThan(flat * 1.04);
+    expect(speed(drive({ ...still, vx: down }, full, 2))).toBeCloseTo(flat);
+  });
+  it('repart en côte, et reste sur place à l’arrêt dans une pente', () => {
+    expect(drive(still, { throttle: 0, brake: 0, steer: 0 }, 3, true, 0.15).x).toBeCloseTo(0);
+    expect(speed(drive(still, { throttle: 1, brake: 0, steer: 0 }, 2, true, 0.15))).toBeGreaterThan(100);
   });
 });
 

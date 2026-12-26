@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { placeFans, placeVenue, seededRandom, STAND_MODULE, type Venue, type Zone } from '../core/scenery';
+import { LANE, placeFans, placeVenue, seededRandom, STAND_MODULE, type Zone } from '../core/scenery';
+import { heightAt, terrainOf } from '../core/terrain';
 import type { CarModel, CarSetup, Track } from '../core/types';
 import { createCar } from './cars';
 import { merge, part } from './parts';
 import * as tex from './textures';
+import { tiles } from './tiles';
 
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const cylinder = (top: number, bottom: number, h: number, sides = 8) => new THREE.CylinderGeometry(top, bottom, h, sides);
@@ -19,9 +21,14 @@ interface Spot {
   color?: number;
 }
 
+/** Un terrain et sa hauteur. */
+interface Pad extends Zone {
+  height: number;
+}
+
 /** Position dans le monde d'un objet placé dans un terrain. */
-function locate(zone: Zone, { x, y = 0, z, turn = 0 }: Spot): THREE.Matrix4 {
-  return new THREE.Matrix4().makeRotationY(-zone.angle).setPosition(zone.x, 0, zone.y).multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
+function locate(zone: Pad, { x, y = 0, z, turn = 0 }: Spot): THREE.Matrix4 {
+  return new THREE.Matrix4().makeRotationY(-zone.angle).setPosition(zone.x, zone.height, zone.y).multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
 }
 
 /** Rassemble les exemplaires d'un même modèle, pour les dessiner en une fois. */
@@ -37,16 +44,18 @@ class Crowd {
   }
 
   addTo(scene: THREE.Scene, geometry: THREE.BufferGeometry, map?: THREE.Texture): void {
-    if (this.matrices.length === 0) return;
     const material = new THREE.MeshStandardMaterial({ vertexColors: !map, map: map ?? null, roughness: this.roughness, flatShading: true });
-    const mesh = new THREE.InstancedMesh(geometry, material, this.matrices.length);
-    this.matrices.forEach((m, i) => {
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, this.colors[i]);
-    });
-    mesh.castShadow = this.shadow;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+    const items = this.matrices.map((matrix, i) => ({ matrix, color: this.colors[i] }));
+    for (const group of tiles(items, ({ matrix: { elements } }) => ({ x: elements[12], y: elements[14] }))) {
+      const mesh = new THREE.InstancedMesh(geometry, material, group.length);
+      group.forEach(({ matrix, color }, i) => {
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, color);
+      });
+      mesh.castShadow = this.shadow;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
   }
 }
 
@@ -146,7 +155,7 @@ function standEnd(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-function addStands(scene: THREE.Scene, stands: Zone[], people: People, random: () => number): void {
+function addStands(scene: THREE.Scene, stands: Pad[], people: People, random: () => number): void {
   const modules = new Crowd();
   const ends = new Crowd();
   const banners = new Crowd(false, 0.6);
@@ -296,9 +305,9 @@ const SHOWN: [CarModel, Partial<CarSetup>][] = [
   ['apex', { color: 0x1767b0, livery: 'bicolor' }],
 ];
 
-function addPaddock(scene: THREE.Scene, zone: Zone, people: People, random: () => number): void {
+function addPaddock(scene: THREE.Scene, zone: Pad, people: People, random: () => number): void {
   const bays = 7;
-  const width = 322;
+  const width = 350;
   const left = -zone.length / 2 + width / 2 + 10;
   const bay = (i: number) => left + (i + 0.5 - bays / 2) * (width / bays);
 
@@ -307,17 +316,17 @@ function addPaddock(scene: THREE.Scene, zone: Zone, people: People, random: () =
     for (const spot of spots) crowd.add(locate(zone, spot), spot.color);
     crowd.addTo(scene, geometry);
   };
-  single(pitBuilding(width, bays), [{ x: left, z: -25 }]);
+  single(pitBuilding(width, bays), [{ x: left, z: -105 }]);
   const right = zone.length / 2;
-  single(truckModel(), [0xc8322b, 0xf2f2f2, 0x2f6fa8].map((color, i) => ({ x: right - 30 - i * 52, z: -35, color })), 0.45);
-  single(tentModel(), [0xffffff, 0xd8443a].map((color, i) => ({ x: right - 45 - i * 70, z: 88, color })), 0.9);
+  single(truckModel(), [0xc8322b, 0xf2f2f2, 0x2f6fa8].map((color, i) => ({ x: right - 35 - i * 56, z: -85, color })), 0.45);
+  single(tentModel(), [0xffffff, 0xd8443a].map((color, i) => ({ x: right - 45 - i * 75, z: 14, color })), 0.9);
 
   SHOWN.forEach(([model, look], n) => {
     const car = createCar({ model, color: 0xffffff, wheels: 'sport', spoiler: 'none', livery: 'none', kit: 'none', upgrades: { engine: 0, tires: 0, brakes: 0 }, ...look });
     const places = [n, n + 4].filter((i) => i < bays);
     for (const [material, geometry] of bake(car)) {
       const mesh = new THREE.InstancedMesh(geometry, material, places.length);
-      places.forEach((i, k) => mesh.setMatrixAt(k, locate(zone, { x: bay(i), z: i % 3 === 1 ? 12 : 58, turn: -Math.PI / 2 + (i % 3 === 1 ? 0 : (random() - 0.5) * 0.35) })));
+      places.forEach((i, k) => mesh.setMatrixAt(k, locate(zone, { x: bay(i), z: i % 3 === 1 ? -72 : -18, turn: -Math.PI / 2 + (i % 3 === 1 ? 0 : (random() - 0.5) * 0.35) })));
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
     }
@@ -325,14 +334,47 @@ function addPaddock(scene: THREE.Scene, zone: Zone, people: People, random: () =
 
   // Mécaniciens près des voitures, puis visiteurs sur le terre-plein.
   for (let i = 0; i < bays; i++) {
-    for (const side of [-1, 1]) people.add(locate(zone, { x: bay(i) + side * (18 + random() * 3), z: 40 + random() * 40, turn: -side * 1.4 }), false, i % 2 ? 0xc8322b : 0x2f6fa8);
+    for (const side of [-1, 1]) people.add(locate(zone, { x: bay(i) + side * (18 + random() * 3), z: -36 + random() * 34, turn: -side * 1.4 }), false, i % 2 ? 0xc8322b : 0x2f6fa8);
   }
-  for (let i = 0; i < 26; i++) people.add(locate(zone, { x: (random() - 0.5) * (zone.length - 30), z: 100 + random() * 22, turn: random() * Math.PI * 2 }), false);
+  for (let i = 0; i < 34; i++) people.add(locate(zone, { x: (random() - 0.5) * (zone.length - 30), z: 20 + random() * 14, turn: (random() - 0.5) * 1.6 }), false);
+
+  // Muret entre la voie et le public, et panneaux au-dessus de l'entrée et de la sortie.
+  const blocks: Spot[] = [];
+  for (let x = -zone.length / 2 + 14; x < zone.length / 2; x += 26) blocks.push({ x, z: LANE.from - 8, color: blocks.length % 2 ? 0xf4f4f4 : 0xc9302a });
+  single(part(box(25.4, 9, 5), 0xffffff, 0, 4.5), blocks, 0.6);
+  const half = LANE.opening / 2 + 8;
+  const doors = LANE.doors.map((x) => ({ x, z: zone.depth / 2 + 2 }));
+  single(merge([
+    ...[-half, half].map((x) => part(box(5, 74, 5), 0x2b2f36, x, 37)),
+    part(box(half * 2 + 5, 20, 5), 0x1f5f99, 0, 68),
+  ]), doors);
+  const signs = new Crowd(false, 0.6);
+  // Lisibles des deux côtés, depuis la piste et depuis le paddock.
+  for (const { x, z } of doors) for (const turn of [0, Math.PI]) signs.add(locate(zone, { x, y: 68, z: z + (turn ? -3 : 3), turn }));
+  signs.addTo(scene, new THREE.PlaneGeometry(half * 2, 17), tex.banner('PADDOCK'));
+}
+
+/** Ligne peinte au sol d'un terrain. */
+function stripe(zone: Pad, x: number, z: number, width: number, depth: number, color = 0xf2f2ee): THREE.BufferGeometry {
+  return part(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), color).applyMatrix4(locate(zone, { x, z }));
+}
+
+/** Marquage de la voie du paddock : bords blancs, tirets au milieu et seuils jaunes aux ouvertures. */
+function laneLines(zone: Pad): THREE.BufferGeometry[] {
+  const lines = [stripe(zone, 0, LANE.from + 4, zone.length - 40, 2)];
+  const middle = (LANE.from + LANE.to) / 2;
+  for (let x = -zone.length / 2 + 40; x < zone.length / 2 - 20; x += 44) lines.push(stripe(zone, x, middle, 20, 2));
+  const [a, b] = LANE.doors;
+  const half = LANE.opening / 2;
+  const edges = [[-zone.length / 2 + 20, a - half], [a + half, b - half], [b + half, zone.length / 2 - 20]];
+  for (const [x0, x1] of edges) if (x1 > x0) lines.push(stripe(zone, (x0 + x1) / 2, LANE.to, x1 - x0, 2));
+  for (const x of LANE.doors) lines.push(stripe(zone, x, zone.depth / 2 - 4, LANE.opening, 4, 0xf0c22e));
+  return lines;
 }
 
 const PAINTS = [0xe9eaeb, 0x23262b, 0x8e959b, 0x9f2a26, 0x274f86, 0xc9ccce, 0x3d5a45, 0xb9a27c, 0x5b6067];
 
-function addParking(scene: THREE.Scene, zone: Zone, random: () => number): THREE.BufferGeometry[] {
+function addParking(scene: THREE.Scene, zone: Pad, random: () => number): THREE.BufferGeometry[] {
   const cars = new Crowd(true, 0.4);
   const lines: THREE.BufferGeometry[] = [];
   const bay = 28;
@@ -340,7 +382,7 @@ function addParking(scene: THREE.Scene, zone: Zone, random: () => number): THREE
   for (const z of [-60, 60]) {
     for (let i = 0; i <= columns; i++) {
       const x = (i - columns / 2) * bay;
-      lines.push(new THREE.PlaneGeometry(1.4, 58).rotateX(-Math.PI / 2).applyMatrix4(locate(zone, { x, z })));
+      lines.push(stripe(zone, x, z, 1.4, 58));
       if (i < columns && random() < 0.86) {
         cars.add(locate(zone, { x: x + bay / 2 + (random() - 0.5) * 3, z: z + (random() - 0.5) * 5, turn: (random() < 0.5 ? 1 : -1) * Math.PI / 2 + (random() - 0.5) * 0.05 }), pick(PAINTS, random));
       }
@@ -358,22 +400,30 @@ export interface VenueGround {
 
 /** Ajoute les tribunes, le paddock, le parking et tous les spectateurs. */
 export function addVenue(scene: THREE.Scene, track: Track): VenueGround {
-  const venue: Venue = placeVenue(track);
+  const venue = placeVenue(track);
+  const { zones } = terrainOf(track);
+  const pads = (list: Zone[]): Pad[] => list.map((zone) => ({ ...zone, height: zones.get(zone) ?? 0 }));
+  const [paddock, parking] = [pads(venue.paddock), pads(venue.parking)];
   const random = seededRandom(track.id.length * 31);
   const people = new People(random);
-  addStands(scene, venue.stands, people, random);
-  for (const zone of venue.paddock) addPaddock(scene, zone, people, random);
-  const lines = venue.parking.flatMap((zone) => addParking(scene, zone, random));
+  addStands(scene, pads(venue.stands), people, random);
+  for (const zone of paddock) addPaddock(scene, zone, people, random);
+  const lines = [...paddock.flatMap(laneLines), ...parking.flatMap((zone) => addParking(scene, zone, random))];
   for (const fan of placeFans(track)) {
-    people.add(new THREE.Matrix4().makeRotationY(-fan.angle).setPosition(fan.x, 0, fan.y), false);
+    people.add(new THREE.Matrix4().makeRotationY(-fan.angle).setPosition(fan.x, heightAt(track, fan), fan.y), false);
   }
   people.addTo(scene);
 
-  const tarmac = [...venue.paddock, ...venue.parking].map((zone) => {
-    const g = new THREE.PlaneGeometry(zone.length, zone.depth).rotateX(-Math.PI / 2);
+  const slab = (zone: Pad, x: number, z: number, width: number, depth: number) => {
+    const g = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
     const uv = g.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * zone.length) / 200, (uv.getY(i) * zone.depth) / 200);
-    return g.applyMatrix4(locate(zone, { x: 0, z: 0 }));
-  });
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * width) / 200, (uv.getY(i) * depth) / 200);
+    return g.applyMatrix4(locate(zone, { x, z }));
+  };
+  const tarmac = [
+    ...[...paddock, ...parking].map((zone) => slab(zone, 0, 0, zone.length, zone.depth)),
+    // Raccord entre le paddock et le dégagement de la piste, à chaque ouverture.
+    ...paddock.flatMap((zone) => LANE.doors.map((x) => slab(zone, x, zone.depth / 2 + 11, LANE.opening, 22))),
+  ];
   return { tarmac: tarmac.length ? mergeGeometries(tarmac) : null, lines: lines.length ? mergeGeometries(lines) : null };
 }

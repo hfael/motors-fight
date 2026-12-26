@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { aiInput } from '../core/ai';
+import { keepInside } from '../core/barriers';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { raceReward } from '../core/garage';
 import { unlockRewards } from '../core/rewards';
@@ -7,7 +8,8 @@ import { stepCar } from '../core/physics';
 import { advance, formatTime, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
-import { keepInside, nearestOnTrack, pointAlong, TRACKS } from '../core/track';
+import { slopeAt } from '../core/terrain';
+import { nearestOnTrack, pointAlong, TRACKS } from '../core/track';
 import { duoSession, type DuoSession } from '../net/session';
 import type { DuoMessage, DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
@@ -137,7 +139,7 @@ export class RaceScene extends Phaser.Scene {
         : r.control === 'player'
           ? this.playerInput()
           : aiInput(this.track, r.state, r.stats, r.skill);
-      r.state = stepCar(r.state, r.stats, input, distance <= this.track.roadWidth / 2, STEP);
+      r.state = stepCar(r.state, r.stats, input, distance <= this.track.roadWidth / 2, STEP, slopeAt(this.track, r.state));
     }
     this.separateCars();
     for (const [i, r] of this.racers.entries()) {

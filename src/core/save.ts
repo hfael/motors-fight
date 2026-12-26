@@ -2,9 +2,11 @@ import { completeSetup, DEFAULT_SETUP } from './car';
 import type { SaveData } from './types';
 
 const KEY = 'motors-fight.save';
+/** À augmenter quand les tracés changent : les anciens records ne sont plus comparables. */
+const LAYOUT = 2;
 
 export function newSave(): SaveData {
-  return { version: 1, money: 0, setup: structuredClone(DEFAULT_SETUP), bestLaps: {}, unlocked: [] };
+  return { version: 1, money: 0, setup: structuredClone(DEFAULT_SETUP), bestLaps: {}, layout: LAYOUT, unlocked: [] };
 }
 
 export function loadSave(storage?: Storage): SaveData {
@@ -13,7 +15,8 @@ export function loadSave(storage?: Storage): SaveData {
     const data = JSON.parse((storage ?? localStorage).getItem(KEY) ?? 'null');
     if (data?.version !== 1) return newSave();
     // Les anciennes sauvegardes n'ont pas tous les champs.
-    return { ...newSave(), ...data, setup: completeSetup(data.setup ?? {}) } as SaveData;
+    const bestLaps = data.layout === LAYOUT ? data.bestLaps : {};
+    return { ...newSave(), ...data, bestLaps, layout: LAYOUT, setup: completeSetup(data.setup ?? {}) } as SaveData;
   } catch {
     return newSave();
   }

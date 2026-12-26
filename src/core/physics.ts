@@ -11,14 +11,21 @@ const DRAG = 0.35;
 const REVERSE_RATIO = 0.3;
 const OFFROAD_SPEED_RATIO = 0.4;
 const OFFROAD_DRAG = 6;
+/** Effet des pentes, plus fort que le réel pour qu'on le sente au volant. */
+const GRAVITY = 400;
+/** Part de vitesse maximale gagnée ou perdue pour une pente de 100 %. */
+const SLOPE_TOP_SPEED = 0.8;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** Accélération latérale que les pneus supportent. Elle limite la vitesse dans les virages. */
 export const cornering = (stats: CarStats): number => stats.grip * 800;
 
-/** Avance une voiture de dt secondes. Ne modifie pas l'état reçu. */
-export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoad: boolean, dt: number): CarState {
+/**
+ * Avance une voiture de dt secondes. Ne modifie pas l'état reçu.
+ * `slope` : pente dans le sens de la voiture, 0,1 pour une montée de 10 %, négative en descente.
+ */
+export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoad: boolean, dt: number, slope = 0): CarState {
   const cos = Math.cos(car.heading);
   const sin = Math.sin(car.heading);
   let forward = car.vx * cos + car.vy * sin;
@@ -31,12 +38,15 @@ export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoa
     const force = forward > 0 ? stats.braking : stats.acceleration * 0.6;
     forward -= input.brake * force * dt;
   }
+  // À l'arrêt, la voiture reste en place au lieu de glisser dans la pente.
+  forward -= GRAVITY * slope * clamp(Math.abs(forward) / 60, 0, 1) * dt;
   if (input.throttle === 0 && input.brake === 0) forward *= Math.exp(-DRAG * dt);
 
-  const limit = onRoad ? stats.maxSpeed : stats.maxSpeed * OFFROAD_SPEED_RATIO;
+  const top = stats.maxSpeed * (1 - SLOPE_TOP_SPEED * clamp(slope, -0.15, 0.15));
+  const limit = onRoad ? top : top * OFFROAD_SPEED_RATIO;
   if (forward > limit) {
-    // Hors piste, on ralentit progressivement au lieu de buter d'un coup.
-    forward = onRoad ? limit : limit + (forward - limit) * Math.exp(-OFFROAD_DRAG * dt);
+    // On ralentit peu à peu au lieu de buter d'un coup, hors piste ou en bas d'une descente.
+    forward = onRoad ? Math.max(limit, forward - 120 * dt) : limit + (forward - limit) * Math.exp(-OFFROAD_DRAG * dt);
   }
   forward = Math.max(forward, -stats.maxSpeed * REVERSE_RATIO);
 

@@ -1,51 +1,82 @@
 import * as THREE from 'three';
-import { BEACH_Y, beside, CURB_LENGTH, placeCurbs, placeProps, SEA_Y, shapeAt, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
+import { beside, CURB_LENGTH, inZone, placeCurbs, placeProps, placeVenue, RADIUS, shapeAt, shoreOf, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
+import { smoothstep } from '../core/relief';
+import { CELL, heightAt, terrainOf } from '../core/terrain';
 import { nearestOnTrack, RUNOFF, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
 import { PLANTS, type PlantKind } from './foliage';
 import { merge, part } from './parts';
 import { MODELS, TINTS } from './props';
 import * as tex from './textures';
+import { tiles } from './tiles';
 import { addVenue } from './venue';
 
 const HORIZON = 0xcfe0ea;
 
-/** Surfaces à plat : dessinées avant tout le reste et dans cet ordre, donc sans scintillement entre elles. */
-function flat(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, order: number): THREE.Mesh {
-  material.depthWrite = false;
-  material.side = THREE.DoubleSide;
+/** Hauteur des couches de sol au-dessus du terrain, assez écartées pour ne pas scintiller. */
+const LIFT = { runoff: 0.3, pad: 0.6, road: 0.9, marks: 1.5, line: 2 };
+/** Le terrain passe un peu plus bas que la route, pour ne jamais la traverser. */
+const BED = 9;
+/** Bande d'herbe entre les glissières et le terrain. */
+const VERGE = 150;
+
+function ground(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
-  mesh.renderOrder = order - 100;
-  mesh.frustumCulled = false;
   scene.add(mesh);
   return mesh;
 }
 
-/** Bande qui suit la piste, entre deux écarts à la ligne centrale. */
-function ribbon(track: Track, from: number, to: number, repeat: number): THREE.BufferGeometry {
+/** Une coupe en travers de la piste. */
+interface Station extends Point {
+  heading: number;
+  along: number;
+  /** Largeur libre du dégagement, à gauche puis à droite. Moindre si une autre portion est tout près. */
+  reach: [number, number];
+}
+
+function stationsOf(track: Track): Station[] {
   const length = trackLength(track);
-  const steps = Math.round(length / 20);
-  const turns = Math.round(length / repeat);
+  const count = Math.round(length / 24);
+  const half = track.roadWidth / 2;
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const s = shapeAt(track, (i / count) * length);
+    const reach = [-1, 1].map((side) => {
+      let free = RUNOFF;
+      while (free > 0 && nearestOnTrack(track, beside(s, side * (half + free))).distance < half + free - 3) free -= 10;
+      return Math.max(0, free);
+    }) as [number, number];
+    return { x: s.x, y: s.y, heading: s.heading, along: (i / count) * length, reach };
+  });
+}
+
+/** Bande posée sur le relief le long de la piste. Chaque colonne donne un écart à la ligne centrale, et u sa place dans l'image. */
+function strip(track: Track, stations: Station[], columns: ((s: Station) => { offset: number; u: number; drop?: number })[], lift: number, repeat: number): THREE.BufferGeometry {
   const position: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const s = shapeAt(track, (i / steps) * length);
-    for (const [k, offset] of [from, to].entries()) {
+  const turns = stations[stations.length - 1].along - stations[0].along;
+  const scale = Math.max(1, Math.round(turns / repeat)) / turns;
+  for (const [i, s] of stations.entries()) {
+    for (const column of columns) {
+      const { offset, u, drop = 0 } = column(s);
       const p = beside(s, offset);
-      position.push(p.x, 0, p.y);
-      uv.push(k, (i / steps) * turns);
+      position.push(p.x, heightAt(track, p) + lift - drop, p.y);
+      uv.push(u, (s.along - stations[0].along) * scale);
     }
-    // Faces tournées vers le haut, que la bande aille vers la droite ou vers la gauche.
-    const [a, b] = from < to ? [1, 0] : [0, 1];
-    if (i < steps) index.push(i * 2 + b, i * 2 + a, i * 2 + 2 + b, i * 2 + a, i * 2 + 2 + a, i * 2 + 2 + b);
+    if (i === 0) continue;
+    for (let k = 1; k < columns.length; k++) {
+      const b = i * columns.length + k;
+      const a = b - columns.length;
+      // Faces tournées vers le haut : les colonnes vont de gauche à droite.
+      index.push(a - 1, a, b - 1, a, b, b - 1);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   g.setIndex(index);
+  g.computeVertexNormals();
   return g;
 }
 
@@ -59,34 +90,49 @@ function plane(x0: number, z0: number, x1: number, z1: number, tile: number): TH
 interface Placed extends Point {
   angle: number;
   scale?: number;
-  height?: number;
+  height: number;
+  /** Inclinaison vers l'avant, pour suivre la pente. */
+  pitch?: number;
   color?: number;
 }
 
 const solid = (roughness: number) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
 
 function instances(scene: THREE.Scene, geometry: THREE.BufferGeometry, items: Placed[], shadow = true, material = solid(0.85)): void {
-  if (items.length === 0) return;
-  const mesh = new THREE.InstancedMesh(geometry, material, items.length);
   const dummy = new THREE.Object3D();
-  items.forEach((p, i) => {
-    dummy.position.set(p.x, p.height ?? 0, p.y);
-    dummy.rotation.y = -p.angle;
-    dummy.scale.setScalar(p.scale ?? 1);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    mesh.setColorAt(i, new THREE.Color(p.color ?? 0xffffff));
-  });
-  mesh.castShadow = shadow;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
+  dummy.rotation.order = 'YZX';
+  for (const group of tiles(items, (p) => p)) {
+    const mesh = new THREE.InstancedMesh(geometry, material, group.length);
+    group.forEach((p, i) => {
+      dummy.position.set(p.x, p.height, p.y);
+      dummy.rotation.set(0, -p.angle, p.pitch ?? 0);
+      dummy.scale.setScalar(p.scale ?? 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, new THREE.Color(p.color ?? 0xffffff));
+    });
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
 }
 
+/** Hauteur et pente d'un objet allongé dans le sens de la piste. */
+function lying(track: Track, p: Point, angle: number, half: number): { height: number; pitch: number } {
+  const [dx, dy] = [Math.cos(angle) * half, Math.sin(angle) * half];
+  const [back, front] = [heightAt(track, { x: p.x - dx, y: p.y - dy }), heightAt(track, { x: p.x + dx, y: p.y + dy })];
+  return { height: (back + front) / 2, pitch: Math.atan2(front - back, half * 2) };
+}
+
+/** Ciel et collines lointaines, centrés sur la caméra par RaceView. */
 function addSky(scene: THREE.Scene, theme: Theme): void {
+  const sky = new THREE.Group();
+  sky.name = 'sky';
+  scene.add(sky);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.MeshBasicMaterial({ map: tex.photo('sky'), side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
-  dome.position.set(2000, 0, 1500);
   dome.renderOrder = -200;
-  scene.add(dome);
+  dome.frustumCulled = false;
+  sky.add(dome);
 
   // Trois rangées de collines, de plus en plus bleues avec la distance.
   for (const [layer, [radius, height, color]] of ([[7600, 1150, 0x8fa9c0], [6400, 720, 0x6f8c93], [5300, 380, 0x5d7a5c]] as const).entries()) {
@@ -98,8 +144,8 @@ function addSky(scene: THREE.Scene, theme: Theme): void {
       // Côté mer, pas de collines : l'horizon reste dégagé.
       const open = theme === 'coast' ? Math.min(1, Math.max(0, (0.35 - Math.sin(a)) * 3)) : 1;
       const wave = 0.55 + 0.25 * Math.sin(a * 5 + layer * 2) + 0.14 * Math.sin(a * 13 + layer) + 0.08 * Math.sin(a * 31 + layer * 5);
-      points.push(2000 + Math.cos(a) * radius, -20, 1500 + Math.sin(a) * radius);
-      points.push(2000 + Math.cos(a) * radius, -20 + height * wave * open * (theme === 'mountain' ? 1.9 : 1), 1500 + Math.sin(a) * radius);
+      points.push(Math.cos(a) * radius, -400, Math.sin(a) * radius);
+      points.push(Math.cos(a) * radius, -60 + height * wave * open * (theme === 'mountain' ? 1.9 : 1), Math.sin(a) * radius);
       if (i < count) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     }
     const g = new THREE.BufferGeometry();
@@ -107,38 +153,98 @@ function addSky(scene: THREE.Scene, theme: Theme): void {
     g.setIndex(index);
     const hills = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: false, depthWrite: false, toneMapped: false }));
     hills.renderOrder = -190 + layer;
-    scene.add(hills);
+    hills.frustumCulled = false;
+    sky.add(hills);
   }
 }
 
-function addRoad(scene: THREE.Scene, track: Track): void {
+/** Terrain : la grille des hauteurs, creusée sous la route, puis un sol plat jusqu'à l'horizon. */
+function addTerrain(scene: THREE.Scene, track: Track, material: THREE.MeshStandardMaterial): void {
+  const { area, columns, rows, heights, edge } = terrainOf(track);
+  const position = new Float32Array(columns * rows * 3);
+  const uv = new Float32Array(columns * rows * 2);
+  const index: number[] = [];
+  const corridor = track.roadWidth / 2 + RUNOFF;
+  for (let i = 0; i < columns * rows; i++) {
+    const [column, row] = [i % columns, Math.floor(i / columns)];
+    const p = { x: area.left + column * CELL, y: area.top + row * CELL };
+    const dug = BED * (1 - smoothstep(nearestOnTrack(track, p).distance, corridor + 25, corridor + VERGE - 10));
+    position.set([p.x, heights[i] - dug, p.y], i * 3);
+    uv.set([p.x / GRASS, -p.y / GRASS], i * 2);
+    if (column + 1 < columns && row + 1 < rows) index.push(i, i + columns, i + 1, i + 1, i + columns, i + columns + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  ground(scene, g, material);
+
+  const far = 12000;
+  const [x0, x1] = [area.left - far, area.right + far];
+  const south = shoreOf(track)?.beach ?? area.bottom + far;
+  for (const [left, top, right, bottom] of [
+    [x0, area.top - far, x1, area.top],
+    [x0, area.top, area.left, Math.min(south, area.bottom)],
+    [area.right, area.top, x1, Math.min(south, area.bottom)],
+    [x0, area.bottom, x1, south],
+  ]) {
+    if (bottom > top) ground(scene, plane(left, top, right, bottom, GRASS).translate(0, edge, 0), material);
+  }
+}
+
+/** Taille d'un carreau d'herbe. */
+const GRASS = 420;
+
+function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMaterial): void {
   const half = track.roadWidth / 2;
-  const side = tex.runoff();
-  flat(scene, ribbon(track, half, half + RUNOFF, 256), new THREE.MeshStandardMaterial({ map: side, roughness: 0.9 }), 5);
-  flat(scene, ribbon(track, -half, -half - RUNOFF, 256), new THREE.MeshStandardMaterial({ map: side, roughness: 0.9 }), 5);
+  const stations = stationsOf(track);
+  const runoff = new THREE.MeshStandardMaterial({ map: tex.runoff(), roughness: 0.9 });
+  const at = (side: number, k: number) => (s: Station) => {
+    const width = s.reach[side < 0 ? 0 : 1] * k;
+    return { offset: side * (half + width), u: width / RUNOFF };
+  };
+  ground(scene, strip(track, stations, [1, 0.5, 0].map((k) => at(-1, k)), LIFT.runoff, 256), runoff);
+  ground(scene, strip(track, stations, [0, 0.5, 1].map((k) => at(1, k)), LIFT.runoff, 256), runoff);
+
+  // Talus d'herbe, du bord du dégagement au terrain. Il plonge un peu à la fin, et s'efface entre deux portions voisines.
+  const verge = (side: number, k: number) => (s: Station) => {
+    const free = s.reach[side < 0 ? 0 : 1];
+    const width = free < RUNOFF ? 0 : VERGE;
+    const p = side * (half + free + width * k);
+    return { offset: p, u: p / GRASS, drop: k === 1 ? 4 : 0 };
+  };
+  ground(scene, strip(track, stations, [1, 0.6, 0.3, 0].map((k) => verge(-1, k)), 0, GRASS), grass);
+  ground(scene, strip(track, stations, [0, 0.3, 0.6, 1].map((k) => verge(1, k)), 0, GRASS), grass);
+
+  const across = [-1, -0.5, 0, 0.5, 1].map((k) => () => ({ offset: k * half, u: (k + 1) / 2 }));
   const asphalt = tex.photo('asphalt');
   asphalt.repeat.set(3, 3);
-  flat(scene, ribbon(track, -half, half, track.roadWidth), new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.82 }), 6);
-  flat(scene, ribbon(track, -half, half, track.roadWidth), new THREE.MeshStandardMaterial({ map: tex.roadMarks(), transparent: true, roughness: 0.82 }), 7);
+  ground(scene, strip(track, stations, across, LIFT.road, track.roadWidth), new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.82 }));
+  ground(scene, strip(track, stations, across, LIFT.marks, track.roadWidth), new THREE.MeshStandardMaterial({ map: tex.roadMarks(), transparent: true, depthWrite: false, roughness: 0.82 }));
 
   const start = shapeAt(track, 0);
   const place = (mesh: THREE.Object3D, x: number, y: number, z: number) => {
     const holder = new THREE.Group();
-    holder.position.set(start.x, 0, start.y);
+    holder.position.set(start.x, heightAt(track, start), start.y);
     holder.rotation.y = -start.heading;
     mesh.position.set(x, y, z);
     holder.add(mesh);
     scene.add(holder);
   };
-  const lineGeometry = new THREE.PlaneGeometry(track.roadWidth - 12, 32).rotateX(-Math.PI / 2).rotateY(Math.PI / 2);
-  const line = flat(scene, lineGeometry, new THREE.MeshStandardMaterial({ map: tex.checker(), transparent: true, roughness: 0.7 }), 8);
-  place(line, 0, 0, 0);
+  const line = [-16, 0, 16].map((along) => ({ ...shapeAt(track, along), along, reach: [0, 0] as [number, number] }));
+  const width = 1 - 6 / half;
+  const finish = strip(track, line, [-width, 0, width].map((k) => () => ({ offset: k * half, u: 0 })), LIFT.line, 32);
+  // Le damier est plus long que haut : sa longueur va en travers de la route.
+  const uv = finish.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (i % 3) / 2, Math.floor(i / 3) / 2);
+  ground(scene, finish, new THREE.MeshStandardMaterial({ map: tex.checker(), transparent: true, depthWrite: false, roughness: 0.7 }));
 
   // Portique de départ.
   const span = track.roadWidth + 60;
   const frame = merge([
-    part(new THREE.BoxGeometry(8, 100, 8), 0x2b2f36, 0, 50, -span / 2),
-    part(new THREE.BoxGeometry(8, 100, 8), 0x2b2f36, 0, 50, span / 2),
+    part(new THREE.BoxGeometry(8, 130, 8), 0x2b2f36, 0, 35, -span / 2),
+    part(new THREE.BoxGeometry(8, 130, 8), 0x2b2f36, 0, 35, span / 2),
     part(new THREE.BoxGeometry(12, 6, span + 8), 0x2b2f36, 0, 99),
     part(new THREE.BoxGeometry(12, 6, span + 8), 0x2b2f36, 0, 66),
   ]);
@@ -155,8 +261,9 @@ function addRoad(scene: THREE.Scene, track: Track): void {
 
 function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
   const block = () => part(new THREE.BoxGeometry(CURB_LENGTH + 1, 2.4, 17), 0xffffff, 0, 0.6);
-  instances(scene, block(), placeCurbs(track).map((c) => ({ ...c, color: c.red ? 0xc9302a : 0xf4f4f4 })), false, solid(0.6));
+  instances(scene, block(), placeCurbs(track).map((c) => ({ ...c, ...lying(track, c, c.angle, CURB_LENGTH / 2), color: c.red ? 0xc9302a : 0xf4f4f4 })), false, solid(0.6));
 
+  const { lanes } = placeVenue(track);
   const rails: Placed[] = [];
   const spacing = 40;
   const steps = Math.floor(trackLength(track) / spacing);
@@ -167,7 +274,9 @@ function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
       const p = beside(s, side * offset);
       // Pas de glissière là où elle tomberait sur une autre partie du circuit.
       if (nearestOnTrack(track, p).distance < offset - 6) continue;
-      rails.push({ ...p, angle: s.heading });
+      // Ni à l'entrée et à la sortie du paddock.
+      if (lanes.some((lane) => inZone(lane, p, 12))) continue;
+      rails.push({ ...p, angle: s.heading, ...lying(track, p, s.heading, 20) });
     }
   }
   instances(scene, merge([
@@ -184,32 +293,42 @@ function addPlants(scene: THREE.Scene, kind: PlantKind, items: Placed[]): void {
   instances(scene, leaves, items, true, new THREE.MeshStandardMaterial({ map: picture(), alphaTest: 0.4, vertexColors: true, roughness: 1 }));
 }
 
+/** Un modèle large repose sur son point le plus bas : aucun coin ne flotte. */
+function footing(track: Track, p: Prop): number {
+  const r = RADIUS[p.kind] * p.scale * 0.6;
+  if (p.kind === 'tree' || p.kind === 'oak' || p.kind === 'palm' || p.kind === 'fir') return heightAt(track, p) - 1.5;
+  return Math.min(...[[0, 0], [r, r], [r, -r], [-r, r], [-r, -r]].map(([x, y]) => heightAt(track, { x: p.x + x, y: p.y + y })));
+}
+
 /** Construit tout le circuit. Les voitures et la caméra viennent de RaceView. */
 export function buildWorld(track: Track): THREE.Scene {
   const scene = new THREE.Scene();
   const theme = themeOf(track);
-  const coast = theme === 'coast';
-  scene.fog = new THREE.Fog(HORIZON, 2200, 9000);
+  scene.fog = new THREE.Fog(HORIZON, 2600, 9000);
   addSky(scene, theme);
 
-  const ground = theme === 'industry' ? tex.gravel() : tex.photo('grass');
-  flat(scene, plane(-5500, -6000, 9500, 9000, 420), new THREE.MeshStandardMaterial({ map: ground, roughness: 1 }), 0);
-  if (coast) {
-    flat(scene, plane(-5500, BEACH_Y, 9500, SEA_Y + 20, 200), new THREE.MeshStandardMaterial({ map: tex.sand(), roughness: 1 }), 1);
-    flat(scene, plane(-5500, SEA_Y, 9500, 9000, 420), new THREE.MeshStandardMaterial({ map: tex.water(), roughness: 0.25, metalness: 0.1 }), 2);
-    flat(scene, plane(-5500, SEA_Y - 5, 9500, SEA_Y + 9, 200), new THREE.MeshStandardMaterial({ color: 0xf4fbfc }), 3);
+  const grass = new THREE.MeshStandardMaterial({ map: theme === 'industry' ? tex.gravel() : tex.photo('grass'), roughness: 1 });
+  addTerrain(scene, track, grass);
+  const shore = shoreOf(track);
+  if (shore) {
+    const { left, right } = terrainOf(track).area;
+    const [x0, x1, z1] = [left - 12000, right + 12000, shore.sea + 14000];
+    ground(scene, plane(x0, shore.beach, x1, shore.sea + 20, 200), new THREE.MeshStandardMaterial({ map: tex.sand(), roughness: 1 }));
+    ground(scene, plane(x0, shore.sea - 5, x1, shore.sea + 9, 200).translate(0, 1, 0), new THREE.MeshStandardMaterial({ color: 0xf4fbfc }));
+    ground(scene, plane(x0, shore.sea, x1, z1, 420).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex.water(), roughness: 0.25, metalness: 0.1 }));
   }
 
-  addRoad(scene, track);
+  addRoad(scene, track, grass);
   addCurbsAndRails(scene, track);
   const { tarmac, lines } = addVenue(scene, track);
-  if (tarmac) flat(scene, tarmac, new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }), 4);
-  if (lines) flat(scene, lines, new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }), 4.5);
+  if (tarmac) ground(scene, tarmac.translate(0, LIFT.pad, 0), new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }));
+  if (lines) ground(scene, lines.translate(0, LIFT.pad + 0.6, 0), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
 
   const byKind = new Map<PropKind, Prop[]>();
   for (const p of placeProps(track)) byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p]);
   for (const [kind, props] of byKind) {
-    const items = props.map((p) => ({ ...p, color: TINTS[kind]?.[p.variant] }));
+    const floating = kind === 'boat' || kind === 'parasol';
+    const items = props.map((p) => ({ ...p, height: floating ? 0.5 : footing(track, p), color: TINTS[kind]?.[p.variant] }));
     if (kind in PLANTS) addPlants(scene, kind as PlantKind, items);
     else instances(scene, MODELS[kind as Exclude<PropKind, PlantKind>](), items);
   }
