@@ -1,0 +1,72 @@
+/** Types partagés par tout le jeu. Prévenir l'équipe avant de les modifier. */
+
+export type UpgradeKind = 'engine' | 'tires' | 'brakes';
+export type WheelStyle = 'classic' | 'sport' | 'star';
+export type SpoilerStyle = 'none' | 'small' | 'large';
+
+/** Ce que le joueur choisit au garage. Les niveaux vont de 0 à MAX_UPGRADE_LEVEL. */
+export interface CarSetup {
+  color: number;
+  wheels: WheelStyle;
+  spoiler: SpoilerStyle;
+  upgrades: Record<UpgradeKind, number>;
+}
+
+/** Performances calculées à partir d'un CarSetup. Unités : pixels et secondes. */
+export interface CarStats {
+  maxSpeed: number;
+  acceleration: number;
+  braking: number;
+  /** 0 = glace, 1 = adhérence parfaite. */
+  grip: number;
+}
+
+/** Commandes d'une voiture, venant du clavier ou de l'ordinateur. */
+export interface DriveInput {
+  /** 0 à 1 */
+  throttle: number;
+  /** 0 à 1 */
+  brake: number;
+  /** -1 (gauche) à 1 (droite) */
+  steer: number;
+}
+
+export interface CarState {
+  x: number;
+  y: number;
+  /** Radians, 0 = vers la droite, sens horaire. */
+  heading: number;
+  vx: number;
+  vy: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Track {
+  id: string;
+  name: string;
+  laps: number;
+  /** Largeur de la route en pixels. */
+  roadWidth: number;
+  /** Ligne centrale fermée, dans le sens de la course. Le départ est au premier point. */
+  centerline: Point[];
+}
+
+export interface RaceResult {
+  /** 1 = vainqueur */
+  position: number;
+  totalMs: number;
+  bestLapMs: number;
+  reward: number;
+}
+
+export interface SaveData {
+  version: 1;
+  money: number;
+  setup: CarSetup;
+  /** Meilleur tour par identifiant de circuit, en millisecondes. */
+  bestLaps: Record<string, number>;
+}
