@@ -10,7 +10,7 @@ const budget = new PixelBudget(finest, QUALITY.fewestPixels);
 
 function getRenderer(): THREE.WebGLRenderer {
   if (!renderer) {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: !QUALITY.simple, powerPreference: 'high-performance' });
     renderer.setPixelRatio(finest);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -72,6 +72,25 @@ export function openAir(mood: Mood = DAY): THREE.Texture {
   return texture;
 }
 
+/** Avec « ?mesure » dans l'adresse, affiche de quoi comprendre une lenteur sur un appareil. */
+const measure = new URLSearchParams(location.search).has('mesure') ? createMeter() : null;
+
+function createMeter(): (r: THREE.WebGLRenderer) => void {
+  const label = document.createElement('div');
+  label.style.cssText = 'position:fixed;left:50%;bottom:4px;transform:translateX(-50%);z-index:4;padding:2px 8px;background:#000a;color:#fff;font:12px monospace;pointer-events:none';
+  document.body.append(label);
+  let [since, frames, calls, triangles] = [performance.now(), 0, 0, 0];
+  return (r) => {
+    frames++;
+    calls = r.info.render.calls;
+    triangles = r.info.render.triangles;
+    const spent = performance.now() - since;
+    if (spent < 1000) return;
+    label.textContent = `${Math.round((frames * 1000) / spent)} img/s · ${calls} dessins · ${Math.round(triangles / 1000)}k triangles · ${r.domElement.width}×${r.domElement.height}`;
+    [since, frames] = [performance.now(), 0];
+  };
+}
+
 export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
   const r = getRenderer();
   const { innerWidth: w, innerHeight: h } = window;
@@ -85,6 +104,12 @@ export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
   }
   r.domElement.style.display = 'block';
   r.render(scene, camera);
+  measure?.(r);
+}
+
+/** Compile les programmes d'une scène, sans figer la page quand le navigateur le permet. */
+export async function compileStage(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  await getRenderer().compileAsync(scene, camera);
 }
 
 /** Filme la scène vers une texture : rétroviseur ou écran géant. Les ombres de l'image principale servent telles quelles. `over` se dessine par-dessus. */

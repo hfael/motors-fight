@@ -20,6 +20,8 @@ const game = new Phaser.Game({
   parent: 'game',
   transparent: true,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, ...gameSize() },
+  // Sur téléphone, le lissage de l'interface coûte plus qu'il ne se voit.
+  render: { antialiasGL: !TOUCH },
   // Un doigt conduit pendant qu'un autre touche un bouton.
   input: { activePointers: TOUCH ? 4 : 1, windowEvents: !TOUCH },
   plugins: { scene: [{ key: 'sharp', plugin: SharpPlugin }] },

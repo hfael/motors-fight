@@ -21,6 +21,7 @@ import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveD
 import { WHEEL_GUNS } from '../three/pitCrew';
 import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
+import { raceShown, startRace } from '../ui/loading';
 import { openPauseMenu } from '../ui/pauseMenu';
 import { createSpeedometer } from '../ui/speedometer';
 import { HEIGHT, WIDTH } from '../ui/sharp';
@@ -104,11 +105,16 @@ export class RaceScene extends Phaser.Scene {
   private subtitleUntil = 0;
   /** Vue du pilote, gardée d'une course à l'autre. */
   private inside = false;
+  /** Images dessinées derrière l'écran d'attente, ou null tant que le circuit se prépare. */
+  private warmUp: number | null = null;
+  /** Passe du circuit au plan : calculé une fois par course. */
+  private toMap!: (p: Point) => Phaser.Math.Vector2;
   /** Menu pause ouvert, ou null. */
   private pauseMenu: ReturnType<typeof openPauseMenu> | null = null;
   /** Volant et pédales à l'écran, sur téléphone seulement. */
   private touch: TouchControls | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private hudFrame = 0;
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
   private warning!: Phaser.GameObjects.Text;
@@ -142,6 +148,8 @@ export class RaceScene extends Phaser.Scene {
     this.createRacers();
     this.view = new RaceView(this.track, this.racers.map((r) => r.setup), this.racers.map((r) => r.name));
     this.view.inside = this.inside;
+    this.prepareView();
+    this.toMap = this.mapScale();
     this.createHud();
     if (this.duo) {
       this.duo.onRaceMessage = (message) => this.receive(message);
@@ -220,6 +228,16 @@ export class RaceScene extends Phaser.Scene {
     return this.silent;
   }
 
+  private prepareView(): void {
+    const { view } = this;
+    this.warmUp = null;
+    const ready = () => {
+      if (this.view === view) this.warmUp = 0;
+    };
+    // En cas d'échec, la première image compilera ce qui manque.
+    view.prepare(this.racers.map((r) => r.state)).then(ready, ready);
+  }
+
   /** Passe de derrière la voiture à la place du pilote, et inversement. */
   private changeView(): void {
     this.view.inside = this.inside = !this.inside;
@@ -245,7 +263,7 @@ export class RaceScene extends Phaser.Scene {
     }
     this.pauseMenu = openPauseMenu(this, { muted: this.muted, silent: this.silent }, {
       resume: () => this.closePause(),
-      restart: this.duo?.open ? undefined : () => this.scene.restart({ trackId: this.track.id }),
+      restart: this.duo?.open ? undefined : () => startRace(this.scene, { trackId: this.track.id }),
       toggleSound: () => this.toggleSound(),
       toggleCommentator: () => this.toggleCommentator(),
       quit: () => this.quit(),
@@ -258,6 +276,9 @@ export class RaceScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.warmUp === null) return;
+    // Les premières images envoient les textures à la carte graphique : elles restent cachées.
+    if (this.warmUp < 3 && ++this.warmUp === 3) raceShown();
     if (upright() && !this.pauseMenu && !this.duo?.open) this.togglePause();
     this.touch?.show(!this.pauseMenu && !this.over);
     if (this.pauseMenu && !this.duo?.open) {
@@ -606,13 +627,13 @@ export class RaceScene extends Phaser.Scene {
     this.meterLayer = this.add.container(0, 0, pieces.sort((a, b) => a.depth - b.depth)).setDepth(10);
   }
 
-  private toMap(p: Point): Phaser.Math.Vector2 {
+  private mapScale(): (p: Point) => Phaser.Math.Vector2 {
     const xs = this.track.centerline.map((q) => q.x);
     const ys = this.track.centerline.map((q) => q.y);
     const minX = Math.min(...xs);
     const minY = Math.min(...ys);
     const scale = Math.min(MAP.width / (Math.max(...xs) - minX), MAP.height / (Math.max(...ys) - minY));
-    return new Phaser.Math.Vector2(MAP.x + (p.x - minX) * scale, MAP.y + (p.y - minY) * scale);
+    return (p) => new Phaser.Math.Vector2(MAP.x + (p.x - minX) * scale, MAP.y + (p.y - minY) * scale);
   }
 
   private updateHud(): void {
@@ -620,7 +641,8 @@ export class RaceScene extends Phaser.Scene {
     const position = this.officialPosition ?? ranking(this.racers.map((r) => r.progress)).indexOf(0) + 1;
     const lap = Math.min(progress.laps + 1, this.track.laps);
     const time = progress.finishMs ?? Math.max(0, this.clockMs);
-    this.hud.setText([
+    // Redessiner ce texte coûte cher sur téléphone : quinze fois par seconde suffisent.
+    if (!TOUCH || this.hudFrame++ % 4 === 0) this.hud.setText([
       `Position ${position}/${this.racers.length}`,
       `Tour ${lap}/${this.track.laps}`,
       formatTime(time),
@@ -739,7 +761,7 @@ export class RaceScene extends Phaser.Scene {
       text.setScrollFactor(0).setDepth(21).setColor(order[rank] === 0 ? '#ffd166' : '#ffffff');
     });
     const y = panel.y + 225;
-    const again = () => (this.duo?.open ? this.scene.start('duo') : this.scene.restart({ trackId: this.track.id }));
+    const again = () => (this.duo?.open ? this.scene.start('duo') : startRace(this.scene, { trackId: this.track.id }));
     textButton(this, 520, y, this.duo?.open ? 'Salon' : 'Rejouer', again).setScrollFactor(0).setDepth(21);
     textButton(this, 750, y, 'Menu', () => this.quit()).setScrollFactor(0).setDepth(21);
   }

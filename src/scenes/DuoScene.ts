@@ -7,6 +7,7 @@ import { duoSession, openSession, type DuoSession } from '../net/session';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { APP } from '../ui/app';
+import { startRace } from '../ui/loading';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
@@ -85,7 +86,7 @@ export class DuoScene extends Phaser.Scene {
     const { game } = this;
     session.onStart = (trackId) => {
       for (const key of ['menu', 'choose', 'garage', 'duo']) game.scene.stop(key);
-      game.scene.start('race', { trackId, duo: true });
+      startRace(game.scene, { trackId, duo: true });
     };
     session.onFriend = () => this.lobby(session);
     session.onClosed = () => this.fail(new Error('Votre ami a quitté la partie.'));
@@ -110,7 +111,7 @@ export class DuoScene extends Phaser.Scene {
       TRACKS.forEach((track, i) => {
         textButton(this, 760 + (i % 3) * 200, 420 + Math.floor(i / 3) * 62, track.name, () => {
           session.link.send({ type: 'start', trackId: track.id });
-          this.scene.start('race', { trackId: track.id, duo: true });
+          startRace(this.scene, { trackId: track.id, duo: true });
         }).setFontSize(20).setPadding(12, TOUCH ? 15 : 9);
       });
     }

@@ -12,8 +12,9 @@ import { DAY, type Mood } from './mood';
 import { addCarLights } from './night';
 import { createPitCrew, type PitCrew } from './pitCrew';
 import { QUALITY } from './quality';
+import { simplifyCar, simplifyWorld } from './simplify';
 import { GiantScreens } from './screens';
-import { disposeScene, environment, filmStage, openAir, renderStage, strained } from './stage';
+import { compileStage, disposeScene, environment, filmStage, openAir, renderStage, strained } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -99,18 +100,20 @@ export class RaceView {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
     if (QUALITY.reach < Infinity) this.listDistant();
+    if (QUALITY.simple) simplifyWorld(this.scene);
     this.mood = LOOKS[themeOf(track)].mood ?? DAY;
     this.sun = addLights(this.scene, QUALITY.shadowRange, this.mood);
     this.order = setups.map((_, i) => i);
     this.screens = new GiantScreens(this.scene, track, setups.map(({ color }, i) => ({ name: names[i] ?? '', color })));
     this.cars = setups.map((setup, i) => {
       // Les adversaires sont dessinés plus simplement : à douze, l'image reste fluide.
-      const group = createCar(setup, i === 0 ? 1 : QUALITY.rivals);
+      const group = createCar(setup, i === 0 ? QUALITY.player : QUALITY.rivals);
       group.rotation.order = 'YZX';
       // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
       group.traverse((o) => {
         if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: openAir(this.mood), envMapIntensity: 0.95 });
       });
+      if (QUALITY.simple) simplifyCar(group, i > 0);
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
       const front = [find('fl'), find('fr')].filter((w) => w !== undefined);
       const wheels = [...front, find('rl'), find('rr')].filter((w) => w !== undefined);
@@ -169,17 +172,23 @@ export class RaceView {
       const { center, radius } = mesh.boundingSphere!;
       mesh.visible = center.distanceTo(eye) - radius < size * reach;
     }
-    for (const [i, { group }] of this.cars.entries()) {
+    for (const { group } of this.cars) {
       const casts = group.position.distanceTo(eye) < CAR_SHADOW;
       if (group.userData.casts === casts) continue;
       group.userData.casts = casts;
       group.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
-        // La carrosserie suffit pour l'ombre d'un adversaire.
-        o.userData.casts ??= o.castShadow && (i === 0 || o.parent === group);
+        o.userData.casts ??= o.castShadow;
         o.castShadow = casts && o.userData.casts;
       });
     }
+  }
+
+  /** Prépare les programmes graphiques avant la première image, pour que la course ne se fige pas au départ. */
+  async prepare(states: CarState[]): Promise<void> {
+    states.forEach((state, i) => this.settle(this.cars[i].group, state));
+    this.follow(states[0], 0);
+    await compileStage(this.scene, this.camera);
   }
 
   /** Vitesse, régime et rapport affichés dans l'habitacle. */
