@@ -46,9 +46,13 @@ describe('course', () => {
     for (const v of [0.02, 0.99, 0.97, 0.99, 0.01, 0.03]) p = advance(p, v, 20000, 3);
     expect(p.laps).toBe(1);
   });
-  it('ignore un raccourci', () => {
-    const p = advance(startProgress(0.1), 0.6, 1000, 3);
+  it('ignore un raccourci et le signale jusqu’au retour sur le parcours', () => {
+    let p = advance(startProgress(0.1), 0.6, 1000, 3);
     expect(p.total).toBe(0.1);
+    expect(p.offCourse).toBe(true);
+    p = advance(p, 0.12, 2000, 3);
+    expect(p.offCourse).toBe(false);
+    expect(p.total).toBeCloseTo(0.12);
   });
   it('classe les arrivés avant les autres', () => {
     const base = startProgress(0);

@@ -8,13 +8,15 @@ export interface Progress {
   lapStartMs: number;
   bestLapMs: number | null;
   finishMs: number | null;
+  /** Vrai après un raccourci, tant que la voiture n'est pas revenue là où elle a quitté le parcours. */
+  offCourse: boolean;
 }
 
 /** Au-delà, la voiture a coupé le circuit : elle doit revenir là où elle l'a quitté. */
 const MAX_JUMP = 0.08;
 
 export function startProgress(progress: number): Progress {
-  return { last: progress, total: progress > 0.5 ? progress - 1 : progress, laps: 0, lapStartMs: 0, bestLapMs: null, finishMs: null };
+  return { last: progress, total: progress > 0.5 ? progress - 1 : progress, laps: 0, lapStartMs: 0, bestLapMs: null, finishMs: null, offCourse: false };
 }
 
 export function advance(p: Progress, progress: number, nowMs: number, laps: number): Progress {
@@ -22,9 +24,9 @@ export function advance(p: Progress, progress: number, nowMs: number, laps: numb
   let delta = progress - p.last;
   if (delta < -0.5) delta += 1;
   if (delta > 0.5) delta -= 1;
-  if (Math.abs(delta) > MAX_JUMP) return p;
+  if (Math.abs(delta) > MAX_JUMP) return { ...p, offCourse: true };
 
-  const next = { ...p, last: progress, total: p.total + delta };
+  const next = { ...p, last: progress, total: p.total + delta, offCourse: false };
   // Un tour ne compte qu'une fois, même si la voiture recule sur la ligne.
   if (next.total >= p.laps + 1) {
     next.laps = p.laps + 1;

@@ -45,6 +45,7 @@ export class RaceScene extends Phaser.Scene {
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
+  private warning!: Phaser.GameObjects.Text;
   private dots!: Phaser.GameObjects.Graphics;
 
   constructor() {
@@ -63,7 +64,8 @@ export class RaceScene extends Phaser.Scene {
     this.createRacers();
     this.createHud();
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
-    this.input.keyboard!.on('keydown-M', () => {
+    this.input.keyboard!.on('keydown-M', (event: KeyboardEvent) => {
+      if (event.repeat) return;
       this.muted = !this.muted;
       this.audio?.setMuted(this.muted);
     });
@@ -91,7 +93,8 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private step(): void {
-    const before = Math.ceil(-this.clockMs / 1000);
+    // Au tout premier pas, aucun chiffre n'a encore sonné.
+    const before = this.clockMs === -COUNTDOWN_MS ? null : Math.ceil(-this.clockMs / 1000);
     this.clockMs += STEP * 1000;
     const after = Math.ceil(-this.clockMs / 1000);
     if (after !== before && after >= 0) this.audio?.countdown(after === 0);
@@ -206,6 +209,12 @@ export class RaceScene extends Phaser.Scene {
     const style = { fontFamily: 'sans-serif', color: '#ffffff', stroke: '#14171c', strokeThickness: 5 };
     this.hud = this.add.text(24, 20, '', { ...style, fontSize: '26px', lineSpacing: 6 }).setScrollFactor(0).setDepth(10);
     this.message = this.add.text(640, 220, '', { ...style, fontSize: '110px', fontStyle: 'bold' }).setOrigin(0.5).setScrollFactor(0).setDepth(10);
+    this.warning = this.add
+      .text(640, 120, 'Raccourci : revenez là où vous avez quitté la piste', { ...style, fontSize: '32px', color: '#ffd166' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(10)
+      .setVisible(false);
     const map = this.add.graphics().setScrollFactor(0).setDepth(10);
     map.fillStyle(0x14171c, 0.6).fillRoundedRect(MAP.x - 14, MAP.y - 14, MAP.width + 28, MAP.height + 28, 8);
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
@@ -234,6 +243,7 @@ export class RaceScene extends Phaser.Scene {
     ]);
     if (this.clockMs < 0) this.message.setText(String(Math.ceil(-this.clockMs / 1000)));
     else this.message.setText(this.clockMs < 800 ? 'Partez !' : '');
+    this.warning.setVisible(progress.offCourse && !this.over);
 
     this.dots.clear();
     for (const r of [...this.racers].reverse()) {
