@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
 import { createCar } from './cars';
-import { disposeScene, environment, renderStage } from './stage';
+import { disposeScene, environment, openAir, renderStage } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -53,6 +53,10 @@ export class RaceView {
     this.cars = setups.map((setup) => {
       const group = createCar(setup);
       group.rotation.order = 'YZX';
+      // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
+      group.traverse((o) => {
+        if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: openAir(), envMapIntensity: 0.95 });
+      });
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
       const front = [find('fl'), find('fr')].filter((w) => w !== undefined);
       const wheels = [...front, find('rl'), find('rr')].filter((w) => w !== undefined);
