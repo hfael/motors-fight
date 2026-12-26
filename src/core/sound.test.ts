@@ -16,6 +16,9 @@ class FakeNode {
   buffer: unknown = null;
   frequency = new FakeParam();
   gain = new FakeParam();
+  detune = new FakeParam();
+  loop = false;
+  setPeriodicWave(): void {}
   stopAt: number | null = null;
   connect<T>(target: T): T { return target; }
   start(): void {}
@@ -34,6 +37,7 @@ class FakeContext {
   createOscillator(): FakeNode { return this.add(this.oscillators); }
   createBufferSource(): FakeNode { return this.add(this.sources); }
   createBiquadFilter(): FakeNode { return new FakeNode(); }
+  createPeriodicWave(): object { return {}; }
   createBuffer(_channels: number, length: number) {
     const data = new Float32Array(length);
     return { getChannelData: () => data };
@@ -53,36 +57,72 @@ beforeEach(() => {
   sound = new GameSound(ctx as unknown as AudioContext);
 });
 
+/** Appelle setEngine à chaque image pendant une durée, en faisant varier la vitesse. */
+function drive(seconds: number, from: number, to: number, throttle: number): number[] {
+  const pitches: number[] = [];
+  const frames = Math.round(seconds * 60);
+  for (let i = 1; i <= frames; i++) {
+    ctx.currentTime += 1 / 60;
+    sound.setEngine(from + ((to - from) * i) / frames, throttle);
+    pitches.push(ctx.oscillators[0]!.frequency.value);
+  }
+  return pitches;
+}
+
+/** Nombre de chutes nettes du régime, donc de rapports montés. */
+const drops = (pitches: number[]) => pitches.filter((hz, i) => i > 0 && hz < pitches[i - 1]! * 0.85).length;
+
 describe('moteur', () => {
   it('le ton suit la vitesse et le volume suit l’accélérateur', () => {
     sound.setEngine(0, 0);
     const hz = ctx.oscillators[0]!.frequency.value;
     const volume = ctx.gains[1]!.gain.value;
-    sound.setEngine(1, 1);
+    sound.setEngine(0.2, 1);
     expect(ctx.oscillators[0]!.frequency.value).toBeGreaterThan(hz);
     expect(ctx.gains[1]!.gain.value).toBeGreaterThan(volume);
   });
 
-  it('garde les mêmes oscillateurs d’une image à l’autre', () => {
-    for (let i = 0; i < 10; i++) sound.setEngine(i / 10, 1);
-    expect(ctx.oscillators).toHaveLength(2);
+  it('monte trois rapports en accélérant jusqu’à la vitesse maximale', () => {
+    expect(drops(drive(2, 0, 1, 1))).toBe(3);
+  });
+
+  it('rétrograde en ralentissant et revient au ralenti', () => {
+    drive(2, 0, 1, 1);
+    const pitches = drive(2, 1, 0, 0);
+    const rises = pitches.filter((hz, i) => i > 0 && hz > pitches[i - 1]! * 1.15).length;
+    expect(rises).toBe(3);
+    expect(pitches.at(-1)).toBeCloseTo((1000 / 60) * 2);
+  });
+
+  it('ne change pas de rapport en boucle à vitesse constante', () => {
+    drive(1, 0, 0.52, 1);
+    const before = ctx.sources.length;
+    drive(5, 0.5, 0.5, 1);
+    expect(ctx.sources.length - before).toBeLessThanOrEqual(3);
+  });
+
+  it('le turbo souffle quand on lâche les gaz, une seule fois', () => {
+    drive(3, 0.9, 0.9, 1);
+    const before = ctx.sources.length;
+    drive(2, 0.9, 0.9, 0);
+    expect(ctx.sources.length - before).toBe(1);
   });
 
   it('borne les valeurs hors limites et invalides', () => {
-    sound.setEngine(1, 1);
-    const max = ctx.oscillators[0]!.frequency.value;
-    sound.setEngine(5, 5);
-    expect(ctx.oscillators[0]!.frequency.value).toBe(max);
-    sound.setEngine(NaN, NaN);
-    expect(Number.isFinite(ctx.oscillators[0]!.frequency.value)).toBe(true);
+    for (const value of [5, -5, NaN, Infinity]) {
+      sound.setEngine(value, value);
+      const hz = ctx.oscillators[0]!.frequency.value;
+      expect(hz).toBeGreaterThan(0);
+      expect(hz).toBeLessThanOrEqual((7700 / 60) * 2);
+    }
   });
 
   it('stop() arrête le moteur, sans effet s’il est déjà coupé, et setEngine() le relance', () => {
     sound.stop();
-    sound.setEngine(1, 1);
+    sound.setEngine(0, 0);
     sound.stop();
     sound.stop();
-    expect(ctx.oscillators.every((o) => o.stopAt !== null)).toBe(true);
+    expect([...ctx.oscillators, ...ctx.sources].every((n) => n.stopAt !== null)).toBe(true);
     sound.setEngine(0, 0);
     expect(ctx.oscillators).toHaveLength(4);
   });
