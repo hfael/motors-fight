@@ -96,12 +96,29 @@ export const checker = () => paint(256, 64, (c, w, h) => {
   }
 });
 
-export const banner = (text: string) => paint(1024, 128, (c, w, h) => {
-  c.fillStyle = '#c62828';
+export const banner = (text: string, color = '#c62828') => paint(1024, 128, (c, w, h) => {
+  c.fillStyle = color;
   c.fillRect(0, 0, w, h);
   c.fillStyle = '#fff';
   c.font = '900 italic 92px sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText(text, w / 2, h / 2 + 6);
+});
+
+/** Panneau rond de limitation de vitesse. */
+export const speedSign = (limit: number) => paint(256, 256, (c, w, h) => {
+  c.fillStyle = '#d21f26';
+  c.beginPath();
+  c.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#fff';
+  c.beginPath();
+  c.arc(w / 2, h / 2, w * 0.38, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#15181c';
+  c.font = '900 118px sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(String(limit), w / 2, h / 2 + 8);
 });

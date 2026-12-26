@@ -1,5 +1,6 @@
 import { boundsOf, naturalHeight } from './relief';
-import { nearestOnTrack, pointAlong, RUNOFF, trackLength } from './track';
+import { edgeAt, outsideEdge, pitsOf } from './pits';
+import { beside, nearestOnTrack, RUNOFF, shapeAt, trackLength } from './track';
 import type { Point, Track } from './types';
 
 export type Theme = 'coast' | 'industry' | 'provence' | 'mountain';
@@ -89,6 +90,7 @@ export function placeProps(track: Track): Prop[] {
       if (!fitsGround(kind, p.y, track)) continue;
       const { distance } = nearestOnTrack(track, p);
       if (distance < track.roadWidth / 2 + RUNOFF + 25 + radius || (distance > REACH && kind !== 'boat')) continue;
+      if (outsideEdge(track, p) < 25 + radius) continue;
       if (zones.some((zone) => inZone(zone, p, radius + 8))) continue;
       if (props.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < radius + RADIUS[o.kind] * o.scale)) continue;
       props.push({ ...p, kind, angle, scale, variant });
@@ -110,8 +112,6 @@ export interface Venue {
   stands: Zone[];
   paddock: Zone[];
   parking: Zone[];
-  /** Où une voiture peut rouler au paddock : la voie, puis son entrée et sa sortie. */
-  lanes: Zone[];
 }
 
 /** Longueur d'un élément de tribune. Une tribune en compte un ou deux. */
@@ -123,9 +123,8 @@ const MAX_STEP = 42;
 /** Des glissières au premier rang. */
 const RAIL_GAP = 16;
 
-export const PADDOCK = { length: 620, depth: 340 };
-/** Voie du paddock, dans le repère du terrain : z croît vers la piste. */
-export const LANE = { from: 48, to: 160, opening: 120, doors: [-225, 225] };
+/** Profondeur du paddock, garages compris. */
+const PADDOCK_DEPTH = 330;
 
 export function inZone(zone: Zone, p: Point, margin = 0): boolean {
   const [dx, dy] = [p.x - zone.x, p.y - zone.y];
@@ -138,13 +137,6 @@ export function outsideZone(zone: Zone, p: Point): number {
   const [dx, dy] = [p.x - zone.x, p.y - zone.y];
   const [cos, sin] = [Math.cos(zone.angle), Math.sin(zone.angle)];
   return Math.hypot(Math.max(0, Math.abs(dx * cos + dy * sin) - zone.length / 2), Math.max(0, Math.abs(dy * cos - dx * sin) - zone.depth / 2));
-}
-
-/** Partie d'un terrain, entre deux abscisses u et deux profondeurs v de son repère. */
-function subZone(zone: Zone, [u0, u1]: [number, number], [v0, v1]: [number, number]): Zone {
-  const [u, v] = [(u0 + u1) / 2, (v0 + v1) / 2];
-  const [cos, sin] = [Math.cos(zone.angle), Math.sin(zone.angle)];
-  return { x: zone.x + u * cos - v * sin, y: zone.y + u * sin + v * cos, angle: zone.angle, length: u1 - u0, depth: v1 - v0 };
 }
 
 /** Points répartis sur tout le terrain, bords compris. */
@@ -165,18 +157,17 @@ export function placeVenue(track: Track): Venue {
   const known = venues.get(track);
   if (known) return known;
   const length = trackLength(track);
-  const clear = track.roadWidth / 2 + RUNOFF + RAIL_GAP - 6;
   const shore = shoreOf(track);
   const taken: Zone[] = [];
 
-  /** Réserve un terrain au bord de la piste, à `gap` des glissières. */
+  /** Réserve un terrain au bord du sol roulable, à `gap` des glissières. */
   const reserve = (along: number, side: number, size: { length: number; depth: number }, gap = RAIL_GAP): Zone | null => {
     const s = shapeAt(track, along);
-    const p = beside(s, side * (track.roadWidth / 2 + RUNOFF + gap + size.depth / 2));
+    const p = beside(s, side * (edgeAt(track, along, side) + gap + size.depth / 2));
     const zone = { ...p, ...size, angle: side < 0 ? s.heading : s.heading + Math.PI };
     const points = zonePoints(zone);
     const free = points.every((q) =>
-      nearestOnTrack(track, q).distance > clear && !(shore && q.y > shore.beach - 60) && !taken.some((other) => inZone(other, q, 20)));
+      outsideEdge(track, q) > Math.min(gap, RAIL_GAP) - 6 && !(shore && q.y > shore.beach - 60) && !taken.some((other) => inZone(other, q, 20)));
     if (!free || taken.some((other) => zonePoints(other).some((q) => inZone(zone, q, 20)))) return null;
     const heights = points.map((q) => naturalHeight(track, q));
     if (Math.max(...heights) - Math.min(...heights) > MAX_STEP) return null;
@@ -194,9 +185,12 @@ export function placeVenue(track: Track): Venue {
     return [];
   };
 
-  const main = reserve(0, -1, { length: STAND_MODULE * 2, depth: STAND_DEPTH }) ?? reserve(0, 1, { length: STAND_MODULE * 2, depth: STAND_DEPTH });
+  // Les garages donnent sur la voie des stands. En face, de l'autre côté de la piste, la grande tribune.
+  const { side, half } = pitsOf(track);
+  const pits = reserve(0, side, { length: half * 2 + 60, depth: PADDOCK_DEPTH }, 8);
+  const main = reserve(0, -side, { length: STAND_MODULE * 2, depth: STAND_DEPTH });
   const stands = main ? [main] : [];
-  const paddock = nearStart(PADDOCK);
+  const paddock = pits ? [pits] : [];
   const parking = nearStart({ length: 420, depth: 190 }, RAIL_GAP + STAND_DEPTH + 30);
 
   // Les autres tribunes vont là où il se passe quelque chose : à l'extérieur des virages les plus serrés.
@@ -213,13 +207,7 @@ export function placeVenue(track: Track): Venue {
     if (zone) stands.push(zone);
   }
 
-  const lanes = paddock.flatMap((zone) => [
-    subZone(zone, [-PADDOCK.length / 2 + 20, PADDOCK.length / 2 - 20], [LANE.from, LANE.to]),
-    // Les ouvertures traversent les glissières, jusque dans le dégagement.
-    ...LANE.doors.map((u) => subZone(zone, [u - LANE.opening / 2, u + LANE.opening / 2], [LANE.to - 40, PADDOCK.depth / 2 + RAIL_GAP + 70])),
-  ]);
-
-  const venue = { stands, paddock, parking, lanes };
+  const venue = { stands, paddock, parking };
   venues.set(track, venue);
   return venue;
 }
@@ -243,7 +231,7 @@ export function placeFans(track: Track): Fan[] {
     for (let i = 0; i < count; i++) {
       const offset = track.roadWidth / 2 + RUNOFF + 18 + random() * 26;
       const p = beside(shapeAt(track, along + i * 9 + random() * 5), -Math.sign(s.bend) * offset);
-      if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + RUNOFF + 12) continue;
+      if (outsideEdge(track, p) < 12) continue;
       if (shore && p.y > shore.beach - 60) continue;
       if (zones.some((zone) => inZone(zone, p, 6))) continue;
       if (props.some((o) => o.kind !== 'bush' && Math.hypot(o.x - p.x, o.y - p.y) < RADIUS[o.kind] * o.scale * 0.7)) continue;
@@ -251,24 +239,6 @@ export function placeFans(track: Track): Fan[] {
     }
   }
   return fans;
-}
-
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
-/** Sens de la route à une distance du départ, et virage à cet endroit (positif = à droite). */
-export function shapeAt(track: Track, along: number): Point & { heading: number; bend: number } {
-  const p = pointAlong(track, along);
-  const before = pointAlong(track, along - 60);
-  const after = pointAlong(track, along + 60);
-  return {
-    ...p,
-    heading: Math.atan2(after.y - before.y, after.x - before.x),
-    bend: wrap(Math.atan2(after.y - p.y, after.x - p.x) - Math.atan2(p.y - before.y, p.x - before.x)),
-  };
-}
-
-export function beside(s: Point & { heading: number }, offset: number): Point {
-  return { x: s.x - Math.sin(s.heading) * offset, y: s.y + Math.cos(s.heading) * offset };
 }
 
 export function placeCurbs(track: Track): Curb[] {
@@ -291,7 +261,7 @@ function tireStacks(track: Track): Prop[] {
     const s = shapeAt(track, along);
     if (Math.abs(s.bend) < 0.2) continue;
     const p = beside(s, -Math.sign(s.bend) * (track.roadWidth / 2 + RUNOFF - 4));
-    if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + RUNOFF - 12) continue;
+    if (nearestOnTrack(track, p).distance < track.roadWidth / 2 + RUNOFF - 12 || outsideEdge(track, p) < -12) continue;
     stacks.push({ ...p, kind: 'tires', angle: 0, scale: 1, variant: stacks.length % 2 });
   }
   return stacks;

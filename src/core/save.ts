@@ -3,7 +3,7 @@ import type { SaveData } from './types';
 
 const KEY = 'motors-fight.save';
 /** À augmenter quand les tracés changent : les anciens records ne sont plus comparables. */
-const LAYOUT = 2;
+const LAYOUT = 3;
 
 export function newSave(): SaveData {
   return { version: 1, money: 0, setup: structuredClone(DEFAULT_SETUP), bestLaps: {}, layout: LAYOUT, unlocked: [] };
