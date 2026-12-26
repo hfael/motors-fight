@@ -122,41 +122,42 @@ const SHAPES: Record<CarModel, Shape> = {
   },
   apex: {
     sharp: false,
-    axles: [16.6, -14.2],
-    width: [[-28, 10.6], [-26, 12.4], [-20, 13.7], [-14, 14], [-8, 12.7], [-1, 11.6], [7, 12], [15, 13.2], [21, 12.7], [25.5, 10.6], [28, 7]],
-    shoulder: [[-28, 9], [-24, 10.7], [-17, 11.6], [-12, 11.3], [-4, 9.4], [4, 8.8], [12, 10], [17, 10.3], [21, 9], [25, 6.3], [28, 4]],
-    deck: [[-28, 8.8], [-23, 10.2], [-16, 10.8], [-6, 10.4], [4, 8.8], [12, 7.2], [19, 5.9], [25, 4.7], [28, 3.6]],
-    roof: [[-24, 9.4], [-17, 11.4], [-9, 14], [-2, 15.1], [3, 14.7], [8, 12.2], [15, 6.4]],
-    cabin: [[-24, 4.5], [-14, 7.6], [-4, 9.8], [5, 9.8], [15, 8.4]],
-    windshield: [[3.2, 1.05], [13, 1.02], [13, 2], [3.2, 2]],
-    rearWindow: [[-19.5, 1.4], [-8, 1.25], [-8, 2], [-19.5, 2]],
-    sideWindow: [[-11, 0.45], [9.5, 0.3], [2.6, 0.95], [-5.5, 0.95]],
-    headlights: [[[19.6, 1.06], [23.6, 1.03], [23, 1.1], [19.6, 1.14]]],
+    axles: [16.85, -14.35],
+    wheelRadius: 4.6,
+    archRadius: 5.23,
+    width: [[-28, 11.6], [-26, 13.35], [-20, 14.2], [-14, 14.35], [-8, 13.5], [-2, 11.85], [4, 11.55], [9, 12.2], [16, 13.5], [21, 13], [25.5, 11.4], [28, 9]],
+    shoulder: [[-28, 9.45], [-24, 10.8], [-17, 11.8], [-12, 11.5], [-4, 9.5], [4, 8.85], [12, 10.25], [17, 10.8], [21, 9.6], [25, 7.2], [28, 5.4]],
+    deck: [[-28, 9.1], [-23, 10.15], [-16, 10.5], [-6, 10.45], [4, 8.6], [12, 7.8], [19, 6.75], [25, 5.75], [28, 5.15]],
+    roof: [[-24, 9.4], [-17, 11.25], [-9, 13.75], [-2, 15.15], [2.3, 14.85], [7, 13.3], [11, 10.1], [15, 6.4]],
+    cabin: [[-24, 4.6], [-14, 7.3], [-4, 9.5], [5, 9.7], [15, 8.1]],
+    windshield: [[2.65, 1.04], [13.35, 1.02], [13.35, 2], [2.65, 2]],
+    rearWindow: [[-20.4, 1.35], [-8.65, 1.24], [-8.65, 2], [-20.4, 2]],
+    sideWindow: [[-12.15, 0.41], [10, 0.31], [2.75, 0.94], [-5.7, 0.94]],
+    headlights: [[[18.25, 1.09], [25.1, 1.25], [24.9, 1.29], [18.7, 1.135]]],
     vents: [
-      [[18.6, 1.02], [25, 0.96], [24, 1.26], [19.4, 1.36]],
-      [[-9.4, 0.35], [-1.5, 0.75], [-6.5, 0.98], [-9.4, 0.98]],
-      [[25.6, 0.12], [27.7, 0.12], [27.7, 0.55], [25.9, 0.55]],
-      [[-25.4, 1.3], [-22.5, 1.3], [-22.5, 2], [-25.4, 2]],
+      [[17.4, 1.035], [25.45, 1.19], [25.05, 1.37], [18.35, 1.21]],
+      [[-9.7, 0.25], [-0.5, 0.52], [-4.7, 0.84], [-10.2, 0.93]],
+      [[25.2, 0.12], [27.55, 0.12], [27.55, 0.57], [25.4, 0.51]],
     ],
     taillights: 'blade',
-    exhausts: [[7, 1.2], [7, 3.2]],
+    exhausts: [[7.35, 0.95], [7.35, 2.85]],
     wing: [-25, 10],
   },
 };
 
-function rossaNoseX(x: number, y: number, z: number): number {
+function roundedNoseX(x: number, y: number, z: number): number {
   const approach = Math.max(0, (x - 20) / 8);
   return x + approach ** 2 * (0.65 - 2.65 * (z / 11) ** 2 - 0.11 * (y - 4.1) ** 2);
 }
 
-function rossaTailX(x: number, y: number, z: number): number {
+function roundedTailX(x: number, y: number, z: number): number {
   const approach = Math.max(0, (-x - 21) / 7);
   const undercut = Math.max(0, (8.5 - y) / 6.5);
   return x + approach ** 2 * (1.7 * undercut ** 2 + 1.35 * (z / 11.5) ** 4);
 }
 
-function rossaBodyX(x: number, y: number, z: number): number {
-  return x > 0 ? rossaNoseX(x, y, z) : rossaTailX(x, y, z);
+function roundedBodyX(x: number, y: number, z: number): number {
+  return x > 0 ? roundedNoseX(x, y, z) : roundedTailX(x, y, z);
 }
 
 /** Valeur d'une courbe en x, droite ou lissée sans dépassement. */
@@ -186,6 +187,7 @@ function sample(curve: Curve, x: number, sharp: boolean): number {
 
 function bodySurface(s: Shape): Surface {
   const rossa = s === SHAPES.rossa;
+  const apex = s === SHAPES.apex;
   const wheel = s.wheelRadius ?? WHEEL_RADIUS;
   const arch = s.archRadius ?? ARCH_RADIUS;
   return (x, v) => {
@@ -193,34 +195,34 @@ function bodySurface(s: Shape): Surface {
     const shoulder = sample(s.shoulder, x, s.sharp);
     const deck = sample(s.deck, x, s.sharp);
     let bottom = SILL + 0.5 * Math.max(0, (Math.abs(x) - 23) / 5) ** 2;
-    if (v <= 1 || rossa) {
+    if (v <= 1 || rossa || apex) {
       for (const axle of s.axles) {
         const d = Math.abs(x - axle);
         if (d <= arch) {
           const archTop = rossa ? Math.sqrt(arch ** 2 - d ** 2 + 0.12) - Math.sqrt(0.12) : Math.sqrt(arch ** 2 - d ** 2);
           bottom = Math.max(bottom, wheel + archTop);
-        } else if (rossa && d < arch + 0.65) {
+        } else if ((rossa || apex) && d < arch + 0.65) {
           const t = (d - arch) / 0.65;
           bottom = Math.max(bottom, THREE.MathUtils.lerp(wheel, SILL, t * t * (3 - 2 * t)));
         }
       }
     }
-    const top = rossa ? Math.max(shoulder, bottom + 0.4) : shoulder;
+    const top = rossa || apex ? Math.max(shoulder, bottom + 0.4) : shoulder;
     if (v <= 1) {
       const height = bottom + (Math.max(top, bottom + 0.4) - bottom) * v;
       const rise = THREE.MathUtils.clamp((height - SILL) / (top - SILL), 0, 1);
       const side = s.sharp ? 1 - 0.09 * Math.abs(rise - 0.45) * 2 : 1 - 0.07 * (1 - rise) ** 2 - 0.09 * rise ** 5;
-      const scoop = rossa
-        ? 1.45 * Math.exp(-((x + 7.15) ** 2) / 15 - ((v - 0.69) ** 2) / 0.064) * Math.min(1, (1 - v) * 5)
+      const scoop = rossa || apex
+        ? (apex ? 1.65 : 1.45) * Math.exp(-((x + (apex ? 5.15 : 7.15)) ** 2) / (apex ? 26 : 15) - ((v - 0.69) ** 2) / 0.064) * Math.min(1, (1 - v) * 5)
         : 0;
       const z = w * side - scoop;
-      return new THREE.Vector3(rossa ? rossaBodyX(x, height, z) : x, height, z);
+      return new THREE.Vector3(rossa || apex ? roundedBodyX(x, height, z) : x, height, z);
     }
     const u = 2 - v;
-    const recess = rossa ? 0.18 * Math.exp(-((x - 22.4) ** 2) / 15 - ((v - 1.12) ** 2) / 0.007) * Math.min(1, (v - 1) * 12) : 0;
+    const recess = rossa || apex ? (apex ? 0.2 : 0.18) * Math.exp(-((x - 22.4) ** 2) / 15 - ((v - 1.12) ** 2) / 0.007) * Math.min(1, (v - 1) * 12) : 0;
     const y = deck + (top - deck) * u ** (s.sharp ? 1.6 : 2.6) - recess;
     const z = w * 0.91 * u;
-    return new THREE.Vector3(rossa ? rossaBodyX(x, y, z) : x, y, z);
+    return new THREE.Vector3(rossa || apex ? roundedBodyX(x, y, z) : x, y, z);
   };
 }
 
@@ -289,12 +291,12 @@ const bothSides = (make: (side: 1 | -1) => THREE.BufferGeometry): THREE.BufferGe
 function shell(s: Shape, surface: Surface): THREE.BufferGeometry[] {
   const arch = s.archRadius ?? ARCH_RADIUS;
   const xs = new Set<number>();
-  const sections = s === SHAPES.rossa ? 64 : 44;
+  const sections = s === SHAPES.rossa || s === SHAPES.apex ? 64 : 44;
   for (let i = 0; i <= sections; i++) xs.add(TAIL + ((NOSE - TAIL) * i) / sections);
   for (const axle of s.axles) {
     for (let i = 0; i <= 14; i++) xs.add(axle - Math.cos((i / 14) * Math.PI) * arch);
     xs.add(axle - arch - 0.01).add(axle + arch + 0.01);
-    if (s === SHAPES.rossa) {
+    if (s === SHAPES.rossa || s === SHAPES.apex) {
       for (const span of [0.18, 0.36, 0.6]) xs.add(axle - arch - span).add(axle + arch + span);
     }
   }
@@ -302,11 +304,11 @@ function shell(s: Shape, surface: Surface): THREE.BufferGeometry[] {
   const vs = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.87, 0.95, 1, 1.06, 1.14, 1.25, 1.4, 1.55, 1.7, 1.85, 2];
   const rows = sorted.map((x) => vs.map((v) => surface(x, v)));
   const cap = (row: THREE.Vector3[], front: boolean): THREE.BufferGeometry[] => {
-    if (s === SHAPES.rossa) {
+    if (s === SHAPES.rossa || s === SHAPES.apex) {
       const end = front ? NOSE : TAIL;
       const fascia = Array.from({ length: 10 }, (_, i) => row.map(p => {
         const z = p.z * (front ? 1 - i / 9 : i / 9);
-        return new THREE.Vector3(rossaBodyX(end, p.y, z), p.y, z);
+        return new THREE.Vector3(roundedBodyX(end, p.y, z), p.y, z);
       }));
       return [grid(fascia, false), grid(fascia, true)];
     }
@@ -333,7 +335,7 @@ function underbody(s: Shape, surface: Surface): THREE.BufferGeometry[] {
     const rows = Array.from({ length: 15 }, (_, i) => {
       const angle = Math.PI * (1 - i / 14);
       const x = axle + Math.cos(angle) * arch * 0.999;
-      const edge = s === SHAPES.rossa
+      const edge = s === SHAPES.rossa || s === SHAPES.apex
         ? surface(x, 0)
         : new THREE.Vector3(x, wheel + Math.sin(angle) * arch, surface(x, 0).z);
       return [edge, new THREE.Vector3(edge.x, edge.y, 6)];
@@ -417,14 +419,14 @@ function taillights(s: Shape): THREE.BufferGeometry[] {
       return [box(0.4, 0.7, w * 1.8, x, y, 0), ...bothSides((z) => box(0.5, 1.1, 3.4, x, y, z * (w - 2.6)))];
     case 'round':
       return [w - 2, w - 5].flatMap((z) => bothSides((side) =>
-        new THREE.TorusGeometry(0.94, 0.16, 5, 14).rotateY(Math.PI / 2).translate(rossaTailX(TAIL, y, z) - 0.34, y, side * z),
+        new THREE.TorusGeometry(0.94, 0.16, 5, 14).rotateY(Math.PI / 2).translate(roundedTailX(TAIL, y, z) - 0.34, y, side * z),
       ));
     case 'arrow':
       return bothSides((z) =>
         merge([box(0.4, 0.5, 4.6, x, y, z * (w - 3)), new THREE.BoxGeometry(0.4, 0.5, 2.6).rotateX(z * 0.8).translate(x, y - 0.9, z * (w - 3.4))]),
       );
     case 'blade':
-      return bothSides((z) => new THREE.BoxGeometry(0.4, 0.4, 5.6).rotateX(z * -0.22).translate(x, y + 0.6, z * (w - 2.8)));
+      return bothSides((z) => new THREE.BoxGeometry(0.4, 0.23, 6.75).rotateX(z * -0.15).translate(roundedTailX(TAIL, y + 0.7, w - 3.5) - 0.22, y + 0.7, z * (w - 3.5)));
   }
 }
 
@@ -432,6 +434,7 @@ function taillights(s: Shape): THREE.BufferGeometry[] {
 export function createCar(setup: CarSetup): THREE.Group {
   const s = SHAPES[setup.model];
   const rossa = setup.model === 'rossa';
+  const apex = setup.model === 'apex';
   const m = createMaterials(setup.color);
   if (rossa) {
     m.paint.color.multiplyScalar(0.79);
@@ -446,10 +449,10 @@ export function createCar(setup: CarSetup): THREE.Group {
     paint: [...shell(s, body), ...cabinShell(s, cabin)],
     accent: [],
     glass: [s.windshield, s.rearWindow, s.sideWindow].flatMap((q) => decal(cabin, q)),
-    black: [...underbody(s, body), ...s.vents.flatMap((q, i) => decal(body, q, setup.model === 'rossa' && i === 0 ? 0.21 : 0.07))],
+    black: [...underbody(s, body), ...s.vents.flatMap((q, i) => decal(body, q, (rossa && i === 0) || (apex && i === 1) ? 0.22 : 0.07))],
     steel: s.exhausts.flatMap(([y, z]) => bothSides((side) => {
-      const x = rossa ? rossaTailX(TAIL, y, z) : TAIL;
-      return new THREE.CylinderGeometry(0.8, 0.8, 1.6, 14).rotateZ(Math.PI / 2).translate(x - 0.4, y, side * z);
+      const x = rossa || apex ? roundedTailX(TAIL, y, z) : TAIL;
+      return new THREE.CylinderGeometry(0.8, 0.8, 1.6, 14, 1, apex).rotateZ(Math.PI / 2).translate(x - 0.4, y, side * z);
     })),
     lamp: s.headlights.flatMap((q) => decal(body, q, setup.model === 'rossa' ? 0.09 : 0.13)),
     tail: taillights(s),
@@ -457,7 +460,8 @@ export function createCar(setup: CarSetup): THREE.Group {
   const tailWidth = sample(s.width, TAIL, s.sharp);
 
   // Bas de pare-chocs arrière, diffuseur et rétroviseurs.
-  if (setup.model === 'rossa') addRossaTrim(s, body, cabin, parts);
+  if (rossa) addRossaTrim(s, body, cabin, parts);
+  else if (apex) addApexTrim(body, cabin, parts);
   else parts.black.push(box(0.5, 2.6, tailWidth * 1.7, TAIL - 0.05, 4, 0));
   for (const z of [-6, -3, 0, 3, 6]) {
     const fin = setup.model === 'rossa'
@@ -465,7 +469,7 @@ export function createCar(setup: CarSetup): THREE.Group {
       : box(3, 1.6, 0.3, TAIL + 1, 2.2, z);
     parts.black.push(fin);
   }
-  if (setup.model !== 'rossa') {
+  if (!rossa && !apex) {
     const noseTop = sample(s.deck, NOSE, s.sharp);
     parts.black.push(box(0.3, (noseTop - 2.2) * 0.6, sample(s.width, NOSE, s.sharp) * 1.5, NOSE, 2.4 + (noseTop - 2.2) * 0.3, 0));
   }
@@ -498,7 +502,7 @@ export function createCar(setup: CarSetup): THREE.Group {
   const radius = s.wheelRadius ?? WHEEL_RADIUS;
   const calipers: THREE.BufferGeometry[] = [];
   for (const [name, x, side, width] of [['wheel-fl', front, -1, 3.6], ['wheel-fr', front, 1, 3.6], ['wheel-rl', rear, -1, 4.4], ['wheel-rr', rear, 1, 4.4]] as const) {
-    const w = wheel(setup.wheels, width, m, setup.model === 'rossa' && setup.wheels === 'sport', radius);
+    const w = wheel(setup.wheels, width, m, (rossa || apex) && setup.wheels === 'sport', radius);
     // La face de la jante est tournée vers l'extérieur.
     if (side < 0) for (const child of w.children) (child as THREE.Mesh).geometry.rotateY(Math.PI);
     w.name = name;
@@ -521,7 +525,20 @@ function bumperInsert(x: number, facing: 1 | -1, contour: [number, number][]): T
   return new THREE.ShapeGeometry(shape).rotateY(facing * Math.PI / 2).translate(x, 0, 0);
 }
 
-function rossaInsert(facing: 1 | -1, contour: [number, number][]): THREE.BufferGeometry {
+function addApexTrim(body: Surface, cabin: Surface, parts: Parts): void {
+  parts.black.push(
+    curvedInsert(1, [[-7.9, 2.55], [-6.9, 4.55], [-3.8, 4.1], [0, 3.33], [3.8, 4.1], [6.9, 4.55], [7.9, 2.55]]),
+    curvedInsert(-1, [[-10.35, 2.45], [10.35, 2.45], [10.25, 5.85], [7.8, 6.9], [5.1, 7.15], [4.1, 8.45], [-4.1, 8.45], [-5.1, 7.15], [-7.8, 6.9], [-10.25, 5.85]]),
+    box(3.55, 0.42, 18.5, NOSE - 0.85, 2.18, 0),
+    box(4.5, 0.45, 19.5, TAIL + 0.95, 1.98, 0, 0.09),
+    ...decal(body, [[-9.9, 0.04], [11, 0.04], [10, 0.18], [-10.1, 0.16]], 0.075, 3),
+    ...decal(cabin, [[-8.68, 1.01], [2.68, 1.01], [2.68, 2], [-8.68, 2]], 0.08, 4),
+  );
+  const lip = box(3.1, 0.48, 21, TAIL + 0.22, 9.65, 0, -0.12);
+  parts.paint.push(lip);
+}
+
+function curvedInsert(facing: 1 | -1, contour: [number, number][]): THREE.BufferGeometry {
   const x = facing === 1 ? NOSE : TAIL;
   const flat = bumperInsert(x, facing, contour).toNonIndexed();
   const vertices = flat.getAttribute('position');
@@ -533,7 +550,7 @@ function rossaInsert(facing: 1 | -1, contour: [number, number][]): THREE.BufferG
     const c = new THREE.Vector3().fromBufferAttribute(vertices, triangle + 2).sub(a).divideScalar(divisions);
     const add = (i: number, j: number) => {
       const { y, z } = a.clone().addScaledVector(b, i).addScaledVector(c, j);
-      positions.push(rossaBodyX(x, y, z) + facing * 0.045, y, z);
+      positions.push(roundedBodyX(x, y, z) + facing * 0.045, y, z);
     };
     for (let i = 0; i < divisions; i++) {
       for (let j = 0; i + j < divisions; j++) {
@@ -560,9 +577,9 @@ function addRossaTrim(s: Shape, body: Surface, cabin: Surface, parts: Parts): vo
     [2.7, 4.13], [-2.7, 4.13], [-5.15, 4.78], [-7.35, 4.7], [-8.35, 3.65],
   ];
   parts.black.push(
-    rossaInsert(1, frontVent),
-    rossaInsert(1, [[-8.9, 2.29], [-7.65, 2.14], [7.65, 2.14], [8.9, 2.29], [7.5, 2.6], [-7.5, 2.6]]),
-    rossaInsert(-1, [[-10.4, 3.8], [-9, 2.3], [9, 2.3], [10.4, 3.8], [10.2, 5.2], [6.8, 5.6], [3.5, 4.6], [-3.5, 4.6], [-6.8, 5.6], [-10.2, 5.2]]),
+    curvedInsert(1, frontVent),
+    curvedInsert(1, [[-8.9, 2.29], [-7.65, 2.14], [7.65, 2.14], [8.9, 2.29], [7.5, 2.6], [-7.5, 2.6]]),
+    curvedInsert(-1, [[-10.4, 3.8], [-9, 2.3], [9, 2.3], [10.4, 3.8], [10.2, 5.2], [6.8, 5.6], [3.5, 4.6], [-3.5, 4.6], [-6.8, 5.6], [-10.2, 5.2]]),
     box(3.2, 0.48, 17.1, TAIL + 2.25, 1.88, 0, 0.2),
     ...decal(cabin, [[-7.35, 1.03], [3.03, 1.03], [3.03, 2], [-7.35, 2]], 0.065, 4),
     ...decal(cabin, [[-5.8, 0.92], [3.75, 0.92], [3.8, 1.04], [-5.9, 1.04]], 0.095, 3),
@@ -586,7 +603,7 @@ function addRossaTrim(s: Shape, body: Surface, cabin: Surface, parts: Parts): vo
   const height = sample(s.shoulder, TAIL, s.sharp) - 1.6;
   for (const inset of [2, 5]) {
     parts.black.push(...bothSides(side =>
-      new THREE.CylinderGeometry(1.2, 1.2, 0.25, 16).rotateZ(Math.PI / 2).translate(rossaTailX(TAIL, height, width - inset) - 0.18, height, side * (width - inset)),
+      new THREE.CylinderGeometry(1.2, 1.2, 0.25, 16).rotateZ(Math.PI / 2).translate(roundedTailX(TAIL, height, width - inset) - 0.18, height, side * (width - inset)),
     ));
   }
 }
