@@ -5,7 +5,7 @@ import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { raceReward } from '../core/garage';
 import { unlockRewards } from '../core/rewards';
 import { stepCar } from '../core/physics';
-import { advance, formatTime, ranking, startProgress, type Progress } from '../core/race';
+import { advance, formatTime, lapMessage, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
 import { slopeAt } from '../core/terrain';
@@ -37,6 +37,7 @@ const STEP = 1 / 60;
 const SEND_EVERY = 3;
 const CAR_RADIUS = 20;
 const COUNTDOWN_MS = 3000;
+const LAP_MESSAGE_MS = 3500;
 const OPPONENTS = [
   { name: 'Nova', model: 'apex', livery: 'racing', color: 0x1e88e5, skill: 0.9 },
   { name: 'Turbo', model: 'kurve', livery: 'stripes', color: 0xffbe0b, skill: 0.75 },
@@ -64,6 +65,8 @@ export class RaceScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
   private warning!: Phaser.GameObjects.Text;
+  private lapNote!: Phaser.GameObjects.Text;
+  private lapNoteUntil = 0;
   private dots!: Phaser.GameObjects.Graphics;
 
   constructor() {
@@ -147,7 +150,13 @@ export class RaceScene extends Phaser.Scene {
       const { car, impact } = keepInside(this.track, r.state);
       r.state = car;
       if (i === 0) this.audio?.hit(impact / 300);
-      r.progress = advance(r.progress, nearestOnTrack(this.track, r.state).progress, this.clockMs, this.track.laps);
+      const before = r.progress;
+      r.progress = advance(before, nearestOnTrack(this.track, r.state).progress, this.clockMs, this.track.laps);
+      const note = i === 0 ? lapMessage(before, r.progress, this.track.laps) : null;
+      if (note) {
+        this.lapNote.setText(note);
+        this.lapNoteUntil = this.clockMs + LAP_MESSAGE_MS;
+      }
     }
     if (this.duo?.open && this.stepCount++ % SEND_EVERY === 0) this.sendCars(this.duo);
     this.checkFinish();
@@ -304,6 +313,12 @@ export class RaceScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(10);
+    this.lapNote = this.add
+      .text(640, 160, '', { ...style, fontSize: '44px', fontStyle: 'bold', align: 'center', lineSpacing: 4 })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(10);
+    this.lapNoteUntil = 0;
     const map = this.add.graphics().setScrollFactor(0).setDepth(10);
     map.fillStyle(0x14171c, 0.6).fillRoundedRect(MAP.x - 14, MAP.y - 14, MAP.width + 28, MAP.height + 28, 8);
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
@@ -335,6 +350,8 @@ export class RaceScene extends Phaser.Scene {
     const offCourse = progress.offCourse && !this.over;
     const waiting = !this.over && progress.finishMs !== null ? 'Arrivée enregistrée, classement en attente…' : '';
     this.warning.setText(waiting || (offCourse ? 'Raccourci : revenez là où vous avez quitté la piste' : this.notice));
+
+    this.lapNote.setVisible(!this.over && this.clockMs < this.lapNoteUntil);
 
     this.dots.clear();
     for (const r of [...this.racers].reverse()) {
