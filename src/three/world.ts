@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { beside, CURB_LENGTH, inZone, placeCurbs, placeProps, placeVenue, RADIUS, shapeAt, shoreOf, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
+import { edgeAt, fromStart, outsideEdge, pitsOf } from '../core/pits';
+import { CURB_LENGTH, placeCurbs, placeProps, RADIUS, shoreOf, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
 import { smoothstep } from '../core/relief';
 import { CELL, heightAt, terrainOf } from '../core/terrain';
-import { nearestOnTrack, RUNOFF, trackLength } from '../core/track';
+import { beside, nearestOnTrack, RUNOFF, shapeAt, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
 import { PLANTS, type PlantKind } from './foliage';
 import { merge, part } from './parts';
 import { MODELS, TINTS } from './props';
+import { ground, strip, type Station } from './strips';
 import * as tex from './textures';
 import { tiles } from './tiles';
 import { addVenue } from './venue';
@@ -20,22 +22,12 @@ const BED = 9;
 /** Bande d'herbe entre les glissières et le terrain. */
 const VERGE = 150;
 
-function ground(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return mesh;
-}
-
-/** Une coupe en travers de la piste. */
-interface Station extends Point {
-  heading: number;
-  along: number;
-  /** Largeur libre du dégagement, à gauche puis à droite. Moindre si une autre portion est tout près. */
+/** Une coupe avec la largeur libre du dégagement, à gauche puis à droite. Moindre si une autre portion est tout près. */
+interface RoadStation extends Station {
   reach: [number, number];
 }
 
-function stationsOf(track: Track): Station[] {
+function stationsOf(track: Track): RoadStation[] {
   const length = trackLength(track);
   const count = Math.round(length / 24);
   const half = track.roadWidth / 2;
@@ -48,36 +40,6 @@ function stationsOf(track: Track): Station[] {
     }) as [number, number];
     return { x: s.x, y: s.y, heading: s.heading, along: (i / count) * length, reach };
   });
-}
-
-/** Bande posée sur le relief le long de la piste. Chaque colonne donne un écart à la ligne centrale, et u sa place dans l'image. */
-function strip(track: Track, stations: Station[], columns: ((s: Station) => { offset: number; u: number; drop?: number })[], lift: number, repeat: number): THREE.BufferGeometry {
-  const position: number[] = [];
-  const uv: number[] = [];
-  const index: number[] = [];
-  const turns = stations[stations.length - 1].along - stations[0].along;
-  const scale = Math.max(1, Math.round(turns / repeat)) / turns;
-  for (const [i, s] of stations.entries()) {
-    for (const column of columns) {
-      const { offset, u, drop = 0 } = column(s);
-      const p = beside(s, offset);
-      position.push(p.x, heightAt(track, p) + lift - drop, p.y);
-      uv.push(u, (s.along - stations[0].along) * scale);
-    }
-    if (i === 0) continue;
-    for (let k = 1; k < columns.length; k++) {
-      const b = i * columns.length + k;
-      const a = b - columns.length;
-      // Faces tournées vers le haut : les colonnes vont de gauche à droite.
-      index.push(a - 1, a, b - 1, a, b, b - 1);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
 }
 
 function plane(x0: number, z0: number, x1: number, z1: number, tile: number): THREE.BufferGeometry {
@@ -164,11 +126,10 @@ function addTerrain(scene: THREE.Scene, track: Track, material: THREE.MeshStanda
   const position = new Float32Array(columns * rows * 3);
   const uv = new Float32Array(columns * rows * 2);
   const index: number[] = [];
-  const corridor = track.roadWidth / 2 + RUNOFF;
   for (let i = 0; i < columns * rows; i++) {
     const [column, row] = [i % columns, Math.floor(i / columns)];
     const p = { x: area.left + column * CELL, y: area.top + row * CELL };
-    const dug = BED * (1 - smoothstep(nearestOnTrack(track, p).distance, corridor + 25, corridor + VERGE - 10));
+    const dug = BED * (1 - smoothstep(outsideEdge(track, p), 25, VERGE - 10));
     position.set([p.x, heights[i] - dug, p.y], i * 3);
     uv.set([p.x / GRASS, -p.y / GRASS], i * 2);
     if (column + 1 < columns && row + 1 < rows) index.push(i, i + columns, i + 1, i + 1, i + columns, i + columns + 1);
@@ -200,7 +161,7 @@ function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMate
   const half = track.roadWidth / 2;
   const stations = stationsOf(track);
   const runoff = new THREE.MeshStandardMaterial({ map: tex.runoff(), roughness: 0.9 });
-  const at = (side: number, k: number) => (s: Station) => {
+  const at = (side: number, k: number) => (s: RoadStation) => {
     const width = s.reach[side < 0 ? 0 : 1] * k;
     return { offset: side * (half + width), u: width / RUNOFF };
   };
@@ -208,10 +169,12 @@ function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMate
   ground(scene, strip(track, stations, [0, 0.5, 1].map((k) => at(1, k)), LIFT.runoff, 256), runoff);
 
   // Talus d'herbe, du bord du dégagement au terrain. Il plonge un peu à la fin, et s'efface entre deux portions voisines.
-  const verge = (side: number, k: number) => (s: Station) => {
+  const verge = (side: number, k: number) => (s: RoadStation) => {
     const free = s.reach[side < 0 ? 0 : 1];
     const width = free < RUNOFF ? 0 : VERGE;
-    const p = side * (half + free + width * k);
+    // Du côté des stands, l'herbe commence après la voie.
+    const from = free < RUNOFF ? half + free : edgeAt(track, s.along, side);
+    const p = side * (from + width * k);
     return { offset: p, u: p / GRASS, drop: k === 1 ? 4 : 0 };
   };
   ground(scene, strip(track, stations, [1, 0.6, 0.3, 0].map((k) => verge(-1, k)), 0, GRASS), grass);
@@ -232,7 +195,7 @@ function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMate
     holder.add(mesh);
     scene.add(holder);
   };
-  const line = [-16, 0, 16].map((along) => ({ ...shapeAt(track, along), along, reach: [0, 0] as [number, number] }));
+  const line = [-16, 0, 16].map((along) => ({ ...shapeAt(track, along), along }));
   const width = 1 - 6 / half;
   const finish = strip(track, line, [-width, 0, width].map((k) => () => ({ offset: k * half, u: 0 })), LIFT.line, 32);
   // Le damier est plus long que haut : sa longueur va en travers de la route.
@@ -263,20 +226,23 @@ function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
   const block = () => part(new THREE.BoxGeometry(CURB_LENGTH + 1, 2.4, 17), 0xffffff, 0, 0.6);
   instances(scene, block(), placeCurbs(track).map((c) => ({ ...c, ...lying(track, c, c.angle, CURB_LENGTH / 2), color: c.red ? 0xc9302a : 0xf4f4f4 })), false, solid(0.6));
 
-  const { lanes } = placeVenue(track);
+  const pits = pitsOf(track);
   const rails: Placed[] = [];
   const spacing = 40;
   const steps = Math.floor(trackLength(track) / spacing);
   for (let i = 0; i < steps; i++) {
-    const s = shapeAt(track, i * spacing);
+    const along = i * spacing;
+    const [s, next] = [shapeAt(track, along), shapeAt(track, along + spacing)];
     for (const side of [-1, 1]) {
-      const offset = track.roadWidth / 2 + RUNOFF + 4;
+      // Devant le paddock, les garages ferment la voie des stands.
+      if (side === pits.side && Math.abs(fromStart(track, along)) < pits.half + 45) continue;
+      const offset = edgeAt(track, along, side) + 4;
       const p = beside(s, side * offset);
       // Pas de glissière là où elle tomberait sur une autre partie du circuit.
       if (nearestOnTrack(track, p).distance < offset - 6) continue;
-      // Ni à l'entrée et à la sortie du paddock.
-      if (lanes.some((lane) => inZone(lane, p, 12))) continue;
-      rails.push({ ...p, angle: s.heading, ...lying(track, p, s.heading, 20) });
+      const q = beside(next, side * (edgeAt(track, along + spacing, side) + 4));
+      const angle = Math.atan2(q.y - p.y, q.x - p.x);
+      rails.push({ ...p, angle, ...lying(track, p, angle, 20) });
     }
   }
   instances(scene, merge([

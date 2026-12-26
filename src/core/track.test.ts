@@ -4,9 +4,8 @@ import { keepInside } from './barriers';
 import { computeStats, DEFAULT_SETUP } from './car';
 import { stepCar } from './physics';
 import { advance, startProgress } from './race';
-import { shapeAt } from './scenery';
 import { slopeAt } from './terrain';
-import { nearestOnTrack, pointAlong, RUNOFF, trackLength, TRACKS } from './track';
+import { nearestOnTrack, pointAlong, RUNOFF, shapeAt, trackLength, TRACKS } from './track';
 import type { CarState, Track } from './types';
 
 /** Fait rouler l'ordinateur seul. Rend le temps de course et la part du temps hors piste. */

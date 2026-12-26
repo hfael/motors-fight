@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LANE, placeFans, placeVenue, seededRandom, STAND_MODULE, type Zone } from '../core/scenery';
+import { placeFans, placeVenue, seededRandom, STAND_MODULE, type Zone } from '../core/scenery';
 import { heightAt, terrainOf } from '../core/terrain';
 import type { CarModel, CarSetup, Track } from '../core/types';
 import { createCar } from './cars';
 import { merge, part } from './parts';
 import * as tex from './textures';
+import { addPitLane } from './pitLane';
 import { tiles } from './tiles';
 
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
@@ -307,71 +308,67 @@ const SHOWN: [CarModel, Partial<CarSetup>][] = [
   ['apex', { color: 0x1767b0, livery: 'bicolor' }],
 ];
 
-function addPaddock(scene: THREE.Scene, zone: Pad, people: People, random: () => number): void {
-  const bays = 7;
-  const width = 350;
-  const left = -zone.length / 2 + width / 2 + 10;
-  const bay = (i: number) => left + (i + 0.5 - bays / 2) * (width / bays);
+/** Largeur d'un garage, environ 6 mètres. */
+const BAY = 76;
+/** Bout du terrain vers la voie des stands, puis largeur de la zone de travail devant les garages. */
+const APRON = 8;
+const WORK = 88;
+
+/** Bâtiment des garages au bord de la voie des stands. Derrière : les camions, les tentes et les visiteurs. */
+function addPaddock(scene: THREE.Scene, zone: Pad, people: People, random: () => number): THREE.BufferGeometry[] {
+  const bays = Math.floor((zone.length - 40) / BAY);
+  const width = bays * BAY;
+  const front = zone.depth / 2;
+  const bay = (i: number) => (i + 0.5 - bays / 2) * BAY;
 
   const single = (geometry: THREE.BufferGeometry, spots: Spot[], roughness = 0.7) => {
     const crowd = new Crowd(true, roughness);
     for (const spot of spots) crowd.add(locate(zone, spot), spot.color);
     crowd.addTo(scene, geometry);
   };
-  single(pitBuilding(width, bays), [{ x: left, z: -105 }]);
-  const right = zone.length / 2;
-  single(truckModel(), [0xc8322b, 0xf2f2f2, 0x2f6fa8].map((color, i) => ({ x: right - 35 - i * 56, z: -85, color })), 0.45);
-  single(tentModel(), [0xffffff, 0xd8443a].map((color, i) => ({ x: right - 45 - i * 75, z: 14, color })), 0.9);
+  single(pitBuilding(width, bays), [{ x: 0, z: front - 39 }]);
+  const right = width / 2;
+  const colors = [0xc8322b, 0xf2f2f2, 0x2f6fa8, 0x2b2f36, 0xe0a92e];
+  single(truckModel(), Array.from({ length: Math.floor(bays * 0.6) }, (_, i) => ({ x: right - 30 - i * 58, z: -62, color: colors[i % colors.length] })), 0.45);
+  single(tentModel(), Array.from({ length: Math.floor(bays * 0.4) }, (_, i) => ({ x: -right + 40 + i * 74, z: -40, color: i % 2 ? 0xd8443a : 0xffffff })), 0.9);
+  const roof = new Crowd(true, 0.6);
+  for (const x of [-width / 4, width / 4]) roof.add(locate(zone, { x, y: 91, z: front - 6 }));
+  roof.addTo(scene, new THREE.PlaneGeometry(200, 22), tex.banner('MOTORS FIGHT'));
 
+  // Une voiture prête à sortir dans chaque garage.
   SHOWN.forEach(([model, look], n) => {
     const car = createCar({ model, color: 0xffffff, wheels: 'sport', spoiler: 'none', livery: 'none', kit: 'none', upgrades: { engine: 0, tires: 0, brakes: 0 }, ...look }, 0.5);
-    const places = [n, n + 4].filter((i) => i < bays);
+    const places = Array.from({ length: bays }, (_, i) => i).filter((i) => i % SHOWN.length === n);
     for (const [material, geometry] of bake(car)) {
       const mesh = new THREE.InstancedMesh(geometry, material, places.length);
-      places.forEach((i, k) => mesh.setMatrixAt(k, locate(zone, { x: bay(i), z: i % 3 === 1 ? -72 : -18, turn: -Math.PI / 2 + (i % 3 === 1 ? 0 : (random() - 0.5) * 0.35) })));
+      places.forEach((i, k) => mesh.setMatrixAt(k, locate(zone, { x: bay(i), y: 0.8, z: front - 31, turn: -Math.PI / 2 })));
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
     }
   });
 
-  // Mécaniciens près des voitures, puis visiteurs sur le terre-plein.
+  // Mécaniciens à l'entrée des garages, visiteurs derrière le bâtiment.
   for (let i = 0; i < bays; i++) {
-    for (const side of [-1, 1]) people.add(locate(zone, { x: bay(i) + side * (18 + random() * 3), z: -36 + random() * 34, turn: -side * 1.4 }), false, i % 2 ? 0xc8322b : 0x2f6fa8);
+    for (const side of [-1, 1]) people.add(locate(zone, { x: bay(i) + side * (19 + random() * 8), z: front - 8 - random() * 34, turn: -side * (0.3 + random()) }), false, [0xc8322b, 0x2f6fa8, 0xe0a92e, 0x3c7d55, 0x3b3f47][i % 5]);
   }
-  for (let i = 0; i < 34; i++) people.add(locate(zone, { x: (random() - 0.5) * (zone.length - 30), z: 20 + random() * 14, turn: (random() - 0.5) * 1.6 }), false);
+  for (let i = 0; i < bays * 4; i++) people.add(locate(zone, { x: (random() - 0.5) * (width - 20), z: 36 + random() * 40, turn: random() * Math.PI * 2 }), false);
 
-  // Muret entre la voie et le public, et panneaux au-dessus de l'entrée et de la sortie.
-  const blocks: Spot[] = [];
-  for (let x = -zone.length / 2 + 14; x < zone.length / 2; x += 26) blocks.push({ x, z: LANE.from - 8, color: blocks.length % 2 ? 0xf4f4f4 : 0xc9302a });
-  single(part(box(25.4, 9, 5), 0xffffff, 0, 4.5), blocks, 0.6);
-  const half = LANE.opening / 2 + 8;
-  const doors = LANE.doors.map((x) => ({ x, z: zone.depth / 2 + 2 }));
-  single(merge([
-    ...[-half, half].map((x) => part(box(5, 74, 5), 0x2b2f36, x, 37)),
-    part(box(half * 2 + 5, 20, 5), 0x1f5f99, 0, 68),
-  ]), doors);
-  const signs = new Crowd(false, 0.6);
-  // Lisibles des deux côtés, depuis la piste et depuis le paddock.
-  for (const { x, z } of doors) for (const turn of [0, Math.PI]) signs.add(locate(zone, { x, y: 68, z: z + (turn ? -3 : 3), turn }));
-  signs.addTo(scene, new THREE.PlaneGeometry(half * 2, 17), tex.banner('PADDOCK'));
+  // Marquage au sol : un emplacement par garage, avec son cadre d'arrêt jaune.
+  const lines: THREE.BufferGeometry[] = [];
+  const lane = front + APRON;
+  for (let i = 0; i <= bays; i++) lines.push(stripe(zone, (i - bays / 2) * BAY, lane + WORK / 2 - 4, 2, WORK - 14));
+  for (let i = 0; i < bays; i++) {
+    const z = lane + 46;
+    for (const side of [-1, 1]) {
+      lines.push(stripe(zone, bay(i), z + side * 16, 64, 2, 0xf0c22e), stripe(zone, bay(i) + side * 31, z, 2, 30, 0xf0c22e));
+    }
+  }
+  return lines;
 }
 
 /** Ligne peinte au sol d'un terrain. */
 function stripe(zone: Pad, x: number, z: number, width: number, depth: number, color = 0xf2f2ee): THREE.BufferGeometry {
   return part(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2), color).applyMatrix4(locate(zone, { x, z }));
-}
-
-/** Marquage de la voie du paddock : bords blancs, tirets au milieu et seuils jaunes aux ouvertures. */
-function laneLines(zone: Pad): THREE.BufferGeometry[] {
-  const lines = [stripe(zone, 0, LANE.from + 4, zone.length - 40, 2)];
-  const middle = (LANE.from + LANE.to) / 2;
-  for (let x = -zone.length / 2 + 40; x < zone.length / 2 - 20; x += 44) lines.push(stripe(zone, x, middle, 20, 2));
-  const [a, b] = LANE.doors;
-  const half = LANE.opening / 2;
-  const edges = [[-zone.length / 2 + 20, a - half], [a + half, b - half], [b + half, zone.length / 2 - 20]];
-  for (const [x0, x1] of edges) if (x1 > x0) lines.push(stripe(zone, (x0 + x1) / 2, LANE.to, x1 - x0, 2));
-  for (const x of LANE.doors) lines.push(stripe(zone, x, zone.depth / 2 - 4, LANE.opening, 4, 0xf0c22e));
-  return lines;
 }
 
 const PAINTS = [0xe9eaeb, 0x23262b, 0x8e959b, 0x9f2a26, 0x274f86, 0xc9ccce, 0x3d5a45, 0xb9a27c, 0x5b6067];
@@ -409,8 +406,8 @@ export function addVenue(scene: THREE.Scene, track: Track): VenueGround {
   const random = seededRandom(track.id.length * 31);
   const people = new People(random);
   addStands(scene, pads(venue.stands), people, random);
-  for (const zone of paddock) addPaddock(scene, zone, people, random);
-  const lines = [...paddock.flatMap(laneLines), ...parking.flatMap((zone) => addParking(scene, zone, random))];
+  addPitLane(scene, track, people);
+  const lines = [...paddock.flatMap((zone) => addPaddock(scene, zone, people, random)), ...parking.flatMap((zone) => addParking(scene, zone, random))];
   for (const fan of placeFans(track)) {
     people.add(new THREE.Matrix4().makeRotationY(-fan.angle).setPosition(fan.x, heightAt(track, fan), fan.y), false);
   }
@@ -423,9 +420,9 @@ export function addVenue(scene: THREE.Scene, track: Track): VenueGround {
     return g.applyMatrix4(locate(zone, { x, z }));
   };
   const tarmac = [
-    ...[...paddock, ...parking].map((zone) => slab(zone, 0, 0, zone.length, zone.depth)),
-    // Raccord entre le paddock et le dégagement de la piste, à chaque ouverture.
-    ...paddock.flatMap((zone) => LANE.doors.map((x) => slab(zone, x, zone.depth / 2 + 11, LANE.opening, 22))),
+    // Le sol du paddock va jusqu'à la voie des stands.
+    ...paddock.map((zone) => slab(zone, 0, APRON / 2 + 1, zone.length, zone.depth + APRON + 2)),
+    ...parking.map((zone) => slab(zone, 0, 0, zone.length, zone.depth)),
   ];
   return { tarmac: tarmac.length ? mergeGeometries(tarmac) : null, lines: lines.length ? mergeGeometries(lines) : null };
 }
