@@ -1,45 +1,54 @@
+import { renderEngineLoop } from './engineLoop';
 
 /** Volume général, modéré. */
 const MASTER_VOLUME = 0.4;
 
-/** Moteur : régimes en tours par minute, proches de ceux d'un V8 biturbo de F40. */
+/** Moteur : régimes en tours par minute, proches de ceux du V8 biturbo de la F40. */
 const IDLE_RPM = 1000;
-const LAUNCH_RPM = 4200;
+const LAUNCH_RPM = 3800;
 const MAX_RPM = 7700;
+/** Régimes des boucles fabriquées. Entre deux, on passe de l'une à l'autre en fondu. */
+const LOOP_RPMS: readonly number[] = [1000, 2200, 4000, 6000, 7700];
 
-/** Fraction de la vitesse maximale atteinte au régime maximal, pour chaque rapport. */
-const GEAR_TOPS: readonly number[] = [0.3, 0.52, 0.76, 1.04];
+/** Fraction de la vitesse maximale atteinte au régime maximal, pour chacun des 5 rapports. */
+const GEAR_TOPS: readonly number[] = [0.22, 0.4, 0.6, 0.8, 1.04];
 /** On rétrograde sous cette fraction de la vitesse maximale du rapport inférieur. */
-const DOWNSHIFT_AT = 0.72;
+const DOWNSHIFT_AT = 0.75;
+/**
+ * La voiture atteint sa vitesse maximale en moins de 2 s, trop vite pour entendre 5 rapports.
+ * Le moteur suit donc la vitesse avec du retard : environ 5 s pour monter tous les rapports.
+ */
+const CLIMB_RATE = 0.28;
+const FALL_RATE = 0.5;
 
 /** Moteur : volume au ralenti et à pleins gaz. */
-const ENGINE_IDLE_VOLUME = 0.12;
-const ENGINE_FULL_VOLUME = 0.34;
-
-/** Force des harmoniques du moteur. La 2e est celle des explosions, elle domine. */
-const HARMONICS: readonly number[] = [0, 0.3, 1, 0.22, 0.5, 0.12, 0.28, 0.06, 0.16, 0.03, 0.08, 0, 0.04];
+const ENGINE_IDLE_VOLUME = 0.3;
+const ENGINE_FULL_VOLUME = 1;
 
 /** Durées en secondes : montée d'un son, lissage des réglages, coupure au changement de rapport. */
 const ATTACK = 0.006;
 const SMOOTHING = 0.05;
-const SHIFT_TIME = 0.09;
-const MIN_SHIFT_GAP = 0.3;
+const SHIFT_TIME = 0.14;
+const MIN_SHIFT_GAP = 0.4;
 /** Temps que met le turbo à se charger. */
-const TURBO_LAG = 0.45;
-/** Écarts minimaux entre deux chocs, et entre deux souffles de turbo. */
+const TURBO_LAG = 0.6;
+/** Écarts minimaux entre deux chocs, et entre deux lâchers de gaz. */
 const MIN_HIT_GAP = 0.1;
-const MIN_BLOWOFF_GAP = 0.5;
+const MIN_LIFT_GAP = 0.6;
 
 interface Engine {
-  /** Les deux bancs de cylindres, très légèrement désaccordés. */
-  banks: [OscillatorNode, OscillatorNode];
+  loops: { source: AudioBufferSourceNode; gain: GainNode; rpm: number }[];
   hiss: AudioBufferSourceNode;
+  whistle: OscillatorNode;
   filter: BiquadFilterNode;
   gain: GainNode;
   hissFilter: BiquadFilterNode;
   hissGain: GainNode;
+  whistleGain: GainNode;
   gear: number;
   shiftedAt: number;
+  /** Vitesse entendue, en retard sur la vraie. */
+  speed: number;
   /** Charge du turbo, de 0 à 1. */
   boost: number;
   updatedAt: number;
@@ -50,14 +59,23 @@ function clamp01(value: number): number {
   return value > 0 ? Math.min(value, 1) : 0;
 }
 
+/** Part de la boucle i à ce régime, de 0 à 1. Deux boucles voisines se partagent le son. */
+function loopWeight(rpm: number, i: number): number {
+  const at = LOOP_RPMS[i]!;
+  const next = LOOP_RPMS[rpm < at ? i - 1 : i + 1];
+  if (next === undefined) return 1;
+  return clamp01(1 - Math.abs(rpm - at) / Math.abs(next - at));
+}
+
 /** Sons du jeu, fabriqués avec Web Audio, sans fichier audio. */
 export class GameSound {
   private readonly ctx: AudioContext;
   private readonly master: GainNode;
   private readonly noise: AudioBuffer;
+  private readonly loops: { rpm: number; buffer: AudioBuffer }[];
   private engine: Engine | null = null;
   private lastHit = -Infinity;
-  private lastBlowOff = -Infinity;
+  private lastLift = -Infinity;
 
   constructor(ctx: AudioContext) {
     this.ctx = ctx;
@@ -68,37 +86,50 @@ export class GameSound {
     this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.5), ctx.sampleRate);
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+    this.loops = LOOP_RPMS.map((rpm) => {
+      const wave = renderEngineLoop(rpm, ctx.sampleRate);
+      const buffer = ctx.createBuffer(1, wave.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(wave);
+      return { rpm, buffer };
+    });
   }
 
   /** À appeler à chaque image. Démarre le moteur s'il est coupé, y compris après stop(). */
   setEngine(speedRatio: number, throttle: number): void {
-    const speed = clamp01(speedRatio);
+    const target = clamp01(speedRatio);
     const gas = clamp01(throttle);
     const now = this.ctx.currentTime;
     const engine = (this.engine ??= this.startEngine());
+    const dt = Math.min(0.1, now - engine.updatedAt);
+    engine.updatedAt = now;
 
-    this.changeGear(engine, speed, gas);
+    const climb = CLIMB_RATE * (1 - 0.5 * engine.speed) * dt;
+    engine.speed += Math.min(climb, Math.max(-FALL_RATE * dt, target - engine.speed));
+
+    this.changeGear(engine);
     const shifting = now - engine.shiftedAt < SHIFT_TIME;
 
     const top = GEAR_TOPS[engine.gear] ?? 1;
     // En première, l'embrayage patine : le régime monte avec les gaz avant la vitesse.
     const slip = engine.gear === 0 ? IDLE_RPM + (LAUNCH_RPM - IDLE_RPM) * gas : IDLE_RPM;
-    const rpm = Math.min(MAX_RPM, Math.max(slip, (speed / top) * MAX_RPM));
+    const rpm = Math.min(MAX_RPM, Math.max(slip, (engine.speed / top) * MAX_RPM));
     const revs = rpm / MAX_RPM;
 
-    const boostTarget = gas * revs;
-    engine.boost += (boostTarget - engine.boost) * (1 - Math.exp((engine.updatedAt - now) / TURBO_LAG));
-    engine.updatedAt = now;
-    if (gas < 0.2 && engine.boost > 0.4) this.blowOff(engine);
+    if (gas < 0.2 && engine.boost > 0.4) this.lift(engine);
+    engine.boost += (gas * revs - engine.boost) * (1 - Math.exp(-dt / TURBO_LAG));
 
-    // Une explosion sur deux par banc : 4 explosions par tour au total, en 2e harmonique.
-    const hz = (rpm / 60) * 2;
-    for (const bank of engine.banks) this.glide(bank.frequency, hz);
-    this.glide(engine.filter.frequency, 350 + 1500 * revs + 1300 * gas * revs);
-    const volume = ENGINE_IDLE_VOLUME + (ENGINE_FULL_VOLUME - ENGINE_IDLE_VOLUME) * gas * (0.5 + 0.5 * revs);
-    this.glide(engine.gain.gain, shifting ? volume * 0.35 : volume, shifting ? 0.015 : SMOOTHING);
-    this.glide(engine.hissFilter.frequency, 1200 + 1800 * engine.boost);
-    this.glide(engine.hissGain.gain, 0.07 * engine.boost);
+    engine.loops.forEach((loop, i) => {
+      this.glide(loop.source.playbackRate, rpm / loop.rpm);
+      this.glide(loop.gain.gain, loopWeight(rpm, i));
+    });
+    this.glide(engine.filter.frequency, 700 + 1600 * revs + 5500 * gas * revs);
+    const volume = ENGINE_IDLE_VOLUME + (ENGINE_FULL_VOLUME - ENGINE_IDLE_VOLUME) * (0.25 * revs + gas * (0.35 + 0.4 * revs));
+    this.glide(engine.gain.gain, shifting ? volume * 0.3 : volume, shifting ? 0.02 : SMOOTHING);
+    this.glide(engine.hissFilter.frequency, 1500 + 2500 * engine.boost);
+    this.glide(engine.hissGain.gain, 0.06 * engine.boost);
+    this.glide(engine.whistle.frequency, 2200 + 4200 * engine.boost);
+    this.glide(engine.whistleGain.gain, 0.012 * engine.boost ** 2);
   }
 
   /** Bip du compte à rebours, plus aigu et plus long au départ. */
@@ -144,68 +175,89 @@ export class GameSound {
   /** Coupe le moteur. Une mélodie ou un choc en cours va jusqu'au bout. */
   stop(): void {
     if (!this.engine) return;
-    const { banks, hiss, gain, hissGain } = this.engine;
+    const { loops, hiss, whistle, gain, hissGain, whistleGain } = this.engine;
     this.engine = null;
-    this.glide(gain.gain, 0);
-    this.glide(hissGain.gain, 0);
+    for (const node of [gain, hissGain, whistleGain]) this.glide(node.gain, 0);
     const end = this.ctx.currentTime + SMOOTHING * 10;
-    for (const source of [...banks, hiss]) source.stop(end);
+    for (const source of [...loops.map((loop) => loop.source), hiss, whistle]) source.stop(end);
   }
 
   private startEngine(): Engine {
     const { ctx } = this;
-    const wave = ctx.createPeriodicWave(new Float32Array(HARMONICS.length), Float32Array.from(HARMONICS));
+    const silent = (): GainNode => {
+      const node = ctx.createGain();
+      node.gain.value = 0;
+      return node;
+    };
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 400;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
+    filter.frequency.value = 700;
+    const gain = silent();
     filter.connect(gain).connect(this.master);
 
-    const bank = (detune: number): OscillatorNode => {
-      const osc = ctx.createOscillator();
-      osc.setPeriodicWave(wave);
-      osc.frequency.value = (IDLE_RPM / 60) * 2;
-      osc.detune.value = detune;
-      osc.connect(filter);
-      osc.start();
-      return osc;
-    };
+    // Les boucles partent ensemble et tournent au même régime : leurs explosions restent alignées.
+    const loops = this.loops.map(({ rpm, buffer }) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.playbackRate.value = IDLE_RPM / rpm;
+      const loopGain = silent();
+      source.connect(loopGain).connect(filter);
+      source.start();
+      return { source, gain: loopGain, rpm };
+    });
 
     const hiss = ctx.createBufferSource();
     hiss.buffer = this.noise;
     hiss.loop = true;
     const hissFilter = ctx.createBiquadFilter();
     hissFilter.type = 'bandpass';
-    hissFilter.frequency.value = 1200;
-    const hissGain = ctx.createGain();
-    hissGain.gain.value = 0;
+    hissFilter.frequency.value = 1500;
+    const hissGain = silent();
     hiss.connect(hissFilter).connect(hissGain).connect(this.master);
     hiss.start();
 
+    const whistle = ctx.createOscillator();
+    whistle.frequency.value = 2200;
+    const whistleGain = silent();
+    whistle.connect(whistleGain).connect(this.master);
+    whistle.start();
+
     return {
-      banks: [bank(-5), bank(5)],
-      hiss, filter, gain, hissFilter, hissGain,
-      gear: 0, shiftedAt: -Infinity, boost: 0, updatedAt: ctx.currentTime,
+      loops, hiss, whistle, filter, gain, hissFilter, hissGain, whistleGain,
+      gear: 0, shiftedAt: -Infinity, speed: 0, boost: 0, updatedAt: ctx.currentTime,
     };
   }
 
   /** Boîte automatique : un rapport à la fois, avec un écart minimal pour ne pas hésiter. */
-  private changeGear(engine: Engine, speed: number, gas: number): void {
+  private changeGear(engine: Engine): void {
     const now = this.ctx.currentTime;
     if (now - engine.shiftedAt < MIN_SHIFT_GAP) return;
     const top = GEAR_TOPS[engine.gear] ?? 1;
     const lower = GEAR_TOPS[engine.gear - 1];
-    if (engine.gear < GEAR_TOPS.length - 1 && speed > top * 0.96) {
+    if (engine.gear < GEAR_TOPS.length - 1 && engine.speed > top * 0.97) {
       engine.gear++;
-      if (gas > 0.5 && engine.boost > 0.4) this.blowOff(engine);
-    } else if (lower !== undefined && speed < lower * DOWNSHIFT_AT) {
+      if (engine.boost > 0.4) this.blowOff(engine);
+    } else if (lower !== undefined && engine.speed < lower * DOWNSHIFT_AT) {
       engine.gear--;
     } else {
       return;
     }
     engine.shiftedAt = now;
     this.clack();
+  }
+
+  /** Lâcher de gaz : le turbo se vide et l'échappement pétarade. */
+  private lift(engine: Engine): void {
+    const now = this.ctx.currentTime;
+    if (now - this.lastLift < MIN_LIFT_GAP) return;
+    this.lastLift = now;
+    this.blowOff(engine);
+    let at = now + 0.12;
+    for (let i = 0; i < 5; i++) {
+      this.burst(at, 0.05 + 0.03 * Math.random(), 0.25 + 0.35 * Math.random(), 'lowpass', 1400, 250);
+      at += 0.05 + 0.13 * Math.random();
+    }
   }
 
   /** Claquement métallique du levier dans sa grille. */
@@ -218,10 +270,7 @@ export class GameSound {
 
   /** Souffle de la soupape de décharge quand le turbo est chargé. */
   private blowOff(engine: Engine): void {
-    const now = this.ctx.currentTime;
-    if (now - this.lastBlowOff < MIN_BLOWOFF_GAP) return;
-    this.lastBlowOff = now;
-    this.burst(now, 0.3, 0.35 * engine.boost, 'bandpass', 2600, 800);
+    this.burst(this.ctx.currentTime, 0.32, 0.4 * engine.boost, 'bandpass', 3000, 800);
     engine.boost *= 0.3;
   }
 
