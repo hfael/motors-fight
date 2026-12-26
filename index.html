@@ -2,12 +2,18 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#14171c" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>Motors Fight</title>
-    <style>html,body{background:#14171c;height:100%;margin:0;overflow:hidden}#stage{display:none;position:fixed;inset:0}#game{height:100%;position:relative}</style>
-    <script type="module" crossorigin src="./assets/index-CSLz2Ft2.js"></script>
+    <style>html,body{overscroll-behavior:none;touch-action:none;background:#14171c;height:100%;margin:0;overflow:hidden}#stage{display:none;position:fixed;inset:0}#game{height:100%;position:relative}#turn{z-index:3;box-sizing:border-box;color:#fff;text-align:center;background:#14171c;flex-direction:column;justify-content:center;align-items:center;padding:32px;font:20px/1.5 sans-serif;display:none;position:fixed;inset:0}#turn b{font-size:28px}@media (pointer:coarse) and (orientation:portrait){#turn{display:flex}}</style>
+    <script type="module" crossorigin src="./assets/index-C-3iplso.js"></script>
   </head>
   <body>
     <div id="game"></div>
+    <div id="turn"><b>Tournez votre téléphone</b>Motors Fight se joue couché. Sur Android, touchez l’écran pour le tourner tout seul.</div>
   </body>
 </html>
