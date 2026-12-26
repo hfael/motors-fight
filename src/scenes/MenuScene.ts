@@ -46,6 +46,6 @@ export class MenuScene extends Phaser.Scene {
     });
     textButton(this, 520, 570, 'Garage', () => this.scene.start('garage'));
     textButton(this, 750, 570, 'Jouer en duo', () => this.scene.start('duo'));
-    this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, M pour couper le son, Échap ou P pour la pause', { ...style, fontSize: '18px' }).setOrigin(0.5);
+    this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause', { ...style, fontSize: '18px' }).setOrigin(0.5);
   }
 }

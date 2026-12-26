@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { aiInput, chooseLine, pitInput, pitReach, type Line, type Place } from '../core/ai';
 import { keepInside } from '../core/barriers';
+import { Commentator, type Line as Phrase } from '../core/commentary';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { ENGINES } from '../core/engines';
 import { Gearbox } from '../core/gearbox';
@@ -23,6 +24,7 @@ import { hideStage } from '../three/stage';
 import { openPauseMenu } from '../ui/pauseMenu';
 import { createSpeedometer } from '../ui/speedometer';
 import { textButton } from '../ui/textButton';
+import { Voice } from '../ui/voice';
 
 interface Racer {
   name: string;
@@ -91,6 +93,12 @@ export class RaceScene extends Phaser.Scene {
   /** Un seul pour toutes les courses. null si le navigateur n'a pas Web Audio. */
   private audio: GameSound | null = null;
   private muted = false;
+  private commentator!: Commentator;
+  private voice!: Voice;
+  /** Commentaire coupé avec V, réglage gardé d'une course à l'autre. */
+  private silent = false;
+  private subtitle!: Phaser.GameObjects.Text;
+  private subtitleUntil = 0;
   /** Vue du pilote, gardée d'une course à l'autre. */
   private inside = false;
   /** Menu pause ouvert, ou null. */
@@ -127,7 +135,7 @@ export class RaceScene extends Phaser.Scene {
     this.duo = data.duo ? duoSession() : null;
 
     this.createRacers();
-    this.view = new RaceView(this.track, this.racers.map((r) => r.setup));
+    this.view = new RaceView(this.track, this.racers.map((r) => r.setup), this.racers.map((r) => r.name));
     this.view.inside = this.inside;
     this.createHud();
     if (this.duo) {
@@ -146,8 +154,18 @@ export class RaceScene extends Phaser.Scene {
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
     if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
     this.audio?.setCar(this.save.setup.model);
+    this.commentator = new Commentator(this.track.name, this.track.laps);
+    this.voice = new Voice((talking) => this.audio?.setQuiet(talking));
+    this.input.keyboard!.on('keydown-V', (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      this.silent = !this.silent;
+      this.voice.stop();
+      this.subtitle.setText(this.silent ? 'Commentateur coupé' : 'Commentateur de retour');
+      this.subtitleUntil = this.time.now + 1800;
+    });
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
+      this.voice.dispose();
       this.audio?.stop();
       this.view.dispose();
       hideStage();
@@ -171,6 +189,7 @@ export class RaceScene extends Phaser.Scene {
   private toggleSound(): boolean {
     this.muted = !this.muted;
     this.audio?.setMuted(this.muted);
+    if (this.muted) this.voice.stop();
     return this.muted;
   }
 
@@ -181,7 +200,10 @@ export class RaceScene extends Phaser.Scene {
       this.closePause();
       return;
     }
-    if (!this.duo?.open) this.audio?.stop();
+    if (!this.duo?.open) {
+      this.audio?.stop();
+      this.voice.stop();
+    }
     this.pauseMenu = openPauseMenu(this, this.muted, {
       resume: () => this.closePause(),
       restart: this.duo?.open ? undefined : () => this.scene.restart({ trackId: this.track.id }),
@@ -208,6 +230,9 @@ export class RaceScene extends Phaser.Scene {
     }
     this.backfire(Math.min(delta / 1000, 0.1));
     const pits = this.racers.map((r) => ({ progress: this.pitProgress(r), box: r.control === 'ai' ? r.pitBox : null }));
+    const order = ranking(this.racers.map((r) => r.progress));
+    this.comment(order);
+    this.view.order = order;
     this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1), pits);
     this.wheelGuns(pits[0].progress);
     this.updateHud();
@@ -219,6 +244,21 @@ export class RaceScene extends Phaser.Scene {
     this.meter(speed * 0.45, this.box);
     this.meterLayer.setVisible(!this.view.inside);
     this.view.setDash({ kmh: speed * 0.45, rpm: this.box.rpm, gear: this.box.gear + 1 });
+  }
+
+  /** Le commentateur regarde la course et parle quand il se passe quelque chose. */
+  private comment(order: number[]): void {
+    const seen = this.racers.map((r) => ({ name: r.name, total: r.progress.total, finished: r.progress.finishMs !== null, tires: r.pit.done ? 1 : this.pitProgress(r) }));
+    const line = this.commentator.update(this.clockMs, seen, order);
+    if (line) this.say(line);
+  }
+
+  /** Dit et écrit une phrase. Le sous-titre reste même quand le son est coupé. */
+  private say({ text, urgent }: Phrase): void {
+    if (this.silent) return;
+    this.subtitle.setText(text);
+    if (!this.muted) this.voice.say(text, urgent);
+    this.subtitleUntil = this.time.now + 1600 + text.length * 62;
   }
 
   /** Flammes aux échappements quand une voiture lâche les gaz ou freine à bonne allure. */
@@ -502,10 +542,16 @@ export class RaceScene extends Phaser.Scene {
       .setDepth(10);
     this.lapNoteUntil = 0;
     this.pitNote = this.add
-      .text(698, 640, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 580 } })
+      .text(698, 622, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 580 } })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(10);
+    this.subtitle = this.add
+      .text(698, 712, '', { fontFamily: 'sans-serif', color: '#ffffff', fontSize: '18px', align: 'center', backgroundColor: '#0c0f14cc', padding: { x: 12, y: 5 }, wordWrap: { width: 580 } })
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(22);
+    this.subtitleUntil = 0;
     const map = this.add.graphics().setScrollFactor(0).setDepth(10);
     map.fillStyle(0x14171c, 0.6).fillRoundedRect(MAP.x - 14, MAP.y - 14, MAP.width + 28, MAP.height + 28, 8);
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
@@ -544,6 +590,7 @@ export class RaceScene extends Phaser.Scene {
     const waiting = !this.over && progress.finishMs !== null ? 'Arrivée enregistrée, classement en attente…' : '';
     this.warning.setText(waiting || (offCourse ? 'Raccourci : revenez là où vous avez quitté la piste' : this.notice));
 
+    this.subtitle.setVisible(this.subtitle.text !== '' && this.time.now < this.subtitleUntil);
     this.lapNote.setVisible(!this.over && this.clockMs < this.lapNoteUntil);
 
     this.dots.clear();
@@ -619,6 +666,7 @@ export class RaceScene extends Phaser.Scene {
       reward: raceReward(position),
     };
     this.audio?.finish(position === 1);
+    this.say(this.commentator.finish(position, penalty));
     const oldBest = this.save.bestLaps[this.track.id];
     const record = oldBest === undefined || result.bestLapMs < oldBest;
     const { save, gained } = unlockRewards(this.save, this.track.id, position);

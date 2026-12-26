@@ -6,6 +6,8 @@ import type { CarModel } from './types';
 
 /** Volume général, modéré. Le compresseur le remonte un peu. */
 const MASTER_VOLUME = 0.3;
+/** Part du volume gardée sous la voix du commentateur. */
+const QUIET = 0.45;
 
 /** Régimes des boucles fabriquées, du ralenti (0) au maximum (1). Entre deux, on passe en fondu. */
 const LOOP_STEPS: readonly number[] = [0, 0.2, 0.45, 0.74, 1];
@@ -96,6 +98,9 @@ export class GameSound {
   private model: CarModel = 'rossa';
   /** Moteur froid : le prochain départ fait entendre le démarreur. */
   private cold = false;
+  private muted = false;
+  /** Le commentateur parle : tout le reste baisse. */
+  private quiet = false;
   private engine: Engine | null = null;
   private lastHit = -Infinity;
   private lastLift = -Infinity;
@@ -244,7 +249,18 @@ export class GameSound {
 
   /** Coupe ou rétablit tous les sons, en douceur. */
   setMuted(muted: boolean): void {
-    this.glide(this.master.gain, muted ? 0 : MASTER_VOLUME);
+    this.muted = muted;
+    this.setVolume();
+  }
+
+  /** Baisse les sons de la course pendant que le commentateur parle. */
+  setQuiet(quiet: boolean): void {
+    this.quiet = quiet;
+    this.setVolume();
+  }
+
+  private setVolume(): void {
+    this.glide(this.master.gain, this.muted ? 0 : this.quiet ? MASTER_VOLUME * QUIET : MASTER_VOLUME);
   }
 
   /** Coupe le moteur. Une mélodie ou un choc en cours va jusqu'au bout. */
