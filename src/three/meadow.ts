@@ -19,6 +19,8 @@ const TUFTS: Record<Tuft, { hue: [number, number]; light: [number, number]; flow
   poppy: { hue: [84, 26], light: [28, 20], flowers: ['#d8281c', '#ee4030', '#c01c14'], count: 26, width: 30, height: 17 },
   broom: { hue: [88, 20], light: [22, 16], flowers: ['#f2c81e', '#ffdc3c', '#e0b010'], count: 200, width: 36, height: 28 },
   alpine: { hue: [92, 22], light: [26, 20], flowers: ['#ffffff', '#f2d43a', '#6d8ae0', '#e88fc0'], count: 34, width: 28, height: 13 },
+  fern: { hue: [18, 32], light: [24, 26], flowers: [], count: 0, width: 32, height: 17 },
+  steppe: { hue: [46, 16], light: [34, 26], flowers: [], count: 0, width: 22, height: 12 },
   vine: { hue: [80, 28], light: [22, 20], flowers: [], count: 0, width: 34, height: 26 },
   wheat: { hue: [40, 10], light: [50, 20], flowers: [], count: 0, width: 34, height: 18 },
 };
