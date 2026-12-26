@@ -4,10 +4,10 @@ import { merge, part } from './props';
 
 // Voiture provisoire, en attendant les quatre modèles.
 export const CAR_MODELS: { value: CarModel; label: string }[] = [
-  { value: 'gt', label: 'GT' },
-  { value: 'muscle', label: 'Muscle' },
-  { value: 'rally', label: 'Rallye' },
-  { value: 'compact', label: 'Compacte' },
+  { value: 'kurve', label: 'Kurve' },
+  { value: 'rossa', label: 'Rossa' },
+  { value: 'toro', label: 'Toro' },
+  { value: 'apex', label: 'Apex' },
 ];
 
 export function createCar(setup: CarSetup): THREE.Group {

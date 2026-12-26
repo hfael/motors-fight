@@ -10,13 +10,16 @@ function makeSave(money: number, level = 0): SaveData {
     version: 1,
     money,
     setup: {
-      model: 'gt',
+      model: 'rossa',
       color: 0xe53935,
       wheels: 'classic',
       spoiler: 'none',
+      livery: 'none',
+      kit: 'none',
       upgrades: { engine: level, tires: level, brakes: level },
     },
     bestLaps: { test: 12345 },
+    unlocked: [],
   };
 }
 

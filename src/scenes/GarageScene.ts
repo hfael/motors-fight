@@ -16,12 +16,14 @@ const UPGRADES: Record<UpgradeKind, string> = { engine: 'Moteur', tires: 'Pneus'
 export class GarageScene extends Phaser.Scene {
   private save!: SaveData;
   private view!: GarageView;
+  private back = 'menu';
 
   constructor() {
     super('garage');
   }
 
-  create(): void {
+  create(data: { back?: string }): void {
+    this.back = data.back ?? 'menu';
     this.save = loadSave();
     this.view = new GarageView();
     this.events.once('shutdown', () => {
@@ -73,7 +75,7 @@ export class GarageScene extends Phaser.Scene {
       else if (price > money) this.label(960, y - 13, `${price} crédits`, 22).setAlpha(0.5);
       else textButton(this, 1060, y, `Acheter, ${price}`, () => this.apply(buyUpgrade(this.save, kind))).setFontSize(22).setPadding(18, 8);
     });
-    textButton(this, 140, 650, 'Retour', () => this.scene.start('menu'));
+    textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
   }
 
   private label(x: number, y: number, text: string, size: number): Phaser.GameObjects.Text {

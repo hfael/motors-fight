@@ -43,7 +43,7 @@ describe('sauvegarde', () => {
     const storage = memoryStorage();
     const { model: _model, ...oldSetup } = newSave().setup;
     storage.setItem('motors-fight.save', JSON.stringify({ ...newSave(), money: 80, setup: { ...oldSetup, color: 1 } }));
-    expect(loadSave(storage)).toMatchObject({ money: 80, setup: { model: 'gt', color: 1 } });
+    expect(loadSave(storage)).toMatchObject({ money: 80, setup: { model: 'rossa', color: 1 } });
   });
 
   it('repart de zéro si les données sont abîmées', () => {
