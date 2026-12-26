@@ -162,7 +162,7 @@ function spoke(angle: number, lean: number, [r0, w0, d0]: number[], [r1, w1, d1]
 function wheel(style: WheelStyle, width: number, m: Materials, detail: number): THREE.Group {
   const half = width / 2;
   const r = WHEEL;
-  const round = detail < 1 ? 20 : 40;
+  const round = detail < 0.3 ? 12 : detail < 1 ? 20 : 40;
   const lathe = (points: Pt[]) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), round).rotateX(Math.PI / 2);
   // Pneu : flanc bombé, épaule et rainures.
   const tyre = lathe([[3.3, -half + 0.1], [3.7, -half], [r - 0.28, -half + 0.05], [r - 0.06, -half + 0.3], [r, -half + 0.6], [r, -0.62], [r - 0.09, -0.6], [r - 0.09, -0.42], [r, -0.4],

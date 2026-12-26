@@ -4,6 +4,7 @@ import { loadSave, writeSave } from '../core/save';
 import { TRACKS } from '../core/track';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
+import { startRace } from '../ui/loading';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
@@ -46,7 +47,7 @@ export class ChooseScene extends Phaser.Scene {
       writeSave(setAppearance(save, { model }));
       this.draw();
     });
-    textButton(this, 960, 440, 'Démarrer', () => this.scene.start('race', { trackId: this.trackId })).setBackgroundColor('#b3262e').on('pointerout', function (this: Phaser.GameObjects.Text) {
+    textButton(this, 960, 440, 'Démarrer', () => startRace(this.scene, { trackId: this.trackId })).setBackgroundColor('#b3262e').on('pointerout', function (this: Phaser.GameObjects.Text) {
       this.setBackgroundColor('#b3262e');
     });
     textButton(this, 860, 540, 'Garage', () => this.scene.start('garage', { back: 'choose' }));
