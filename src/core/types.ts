@@ -63,6 +63,8 @@ export interface Track {
   roadWidth: number;
   /** Ligne centrale fermée, dans le sens de la course. Le départ est au premier point. */
   centerline: Point[];
+  /** Relief le long du tour : avancement de 0 à 1, puis hauteur. */
+  relief: [progress: number, height: number][];
 }
 
 export interface RaceResult {
