@@ -289,8 +289,10 @@ function bake(car: THREE.Group): Map<THREE.Material, THREE.BufferGeometry> {
     if (!(o instanceof THREE.Mesh)) return;
     const source = o.geometry as THREE.BufferGeometry;
     const g = source.index ? source.toNonIndexed() : source.clone();
-    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
-    const material = o.material as THREE.Material;
+    const material = o.material as THREE.MeshStandardMaterial;
+    // La peinture détaillée a besoin de ses coordonnées d'image.
+    const keep = material.map ? ['position', 'normal', 'uv'] : ['position', 'normal'];
+    for (const name of Object.keys(g.attributes)) if (!keep.includes(name)) g.deleteAttribute(name);
     groups.set(material, [...(groups.get(material) ?? []), g.applyMatrix4(o.matrixWorld)]);
     source.dispose();
   });
@@ -322,7 +324,7 @@ function addPaddock(scene: THREE.Scene, zone: Pad, people: People, random: () =>
   single(tentModel(), [0xffffff, 0xd8443a].map((color, i) => ({ x: right - 45 - i * 75, z: 14, color })), 0.9);
 
   SHOWN.forEach(([model, look], n) => {
-    const car = createCar({ model, color: 0xffffff, wheels: 'sport', spoiler: 'none', livery: 'none', kit: 'none', upgrades: { engine: 0, tires: 0, brakes: 0 }, ...look });
+    const car = createCar({ model, color: 0xffffff, wheels: 'sport', spoiler: 'none', livery: 'none', kit: 'none', upgrades: { engine: 0, tires: 0, brakes: 0 }, ...look }, 0.5);
     const places = [n, n + 4].filter((i) => i < bays);
     for (const [material, geometry] of bake(car)) {
       const mesh = new THREE.InstancedMesh(geometry, material, places.length);
