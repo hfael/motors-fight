@@ -5,6 +5,7 @@ import { GarageScene } from './scenes/GarageScene';
 import { MenuScene } from './scenes/MenuScene';
 import { RaceScene } from './scenes/RaceScene';
 import { preloadPhotos } from './three/textures';
+import { gameSize, SharpPlugin } from './ui/sharp';
 
 preloadPhotos();
 
@@ -12,8 +13,16 @@ const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   transparent: true,
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, ...gameSize() },
+  plugins: { scene: [{ key: 'sharp', plugin: SharpPlugin }] },
   scene: [MenuScene, ChooseScene, GarageScene, DuoScene, RaceScene],
+});
+
+window.addEventListener('resize', () => {
+  const { width, height } = gameSize();
+  // Sans cette mesure, Phaser garderait l'ancienne taille de la fenêtre.
+  game.scale.getParentBounds();
+  game.scale.setGameSize(width, height);
 });
 
 // Accès au jeu depuis la console, en développement seulement.
