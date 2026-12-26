@@ -46,6 +46,15 @@ describe('sauvegarde', () => {
     expect(loadSave(storage)).toMatchObject({ money: 80, setup: { model: 'rossa', color: 1 } });
   });
 
+  it('oublie les records des anciens tracés, sans toucher au reste', () => {
+    const storage = memoryStorage();
+    const { layout: _layout, ...old } = { ...newSave(), money: 90, unlocked: ['x'], bestLaps: { littoral: 20000 } };
+    storage.setItem('motors-fight.save', JSON.stringify(old));
+    expect(loadSave(storage)).toMatchObject({ money: 90, unlocked: ['x'], bestLaps: {} });
+    writeSave({ ...newSave(), bestLaps: { littoral: 50000 } }, storage);
+    expect(loadSave(storage).bestLaps).toEqual({ littoral: 50000 });
+  });
+
   it('repart de zéro si les données sont abîmées', () => {
     const storage = memoryStorage();
     storage.setItem('motors-fight.save', '{oups');
