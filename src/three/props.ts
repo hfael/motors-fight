@@ -6,17 +6,10 @@ import { merge, part } from './parts';
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const cylinder = (top: number, bottom: number, h: number, sides = 8) => new THREE.CylinderGeometry(top, bottom, h, sides);
 
-export const MODELS: Record<Exclude<PropKind, PlantKind>, () => THREE.BufferGeometry> = {
+export const MODELS: Record<Exclude<PropKind, PlantKind | 'house'>, () => THREE.BufferGeometry> = {
   rock: () => merge([
     part(new THREE.DodecahedronGeometry(14), 0xa09a8c, 0, 5, 0, [1.1, 0.7, 0.9]),
     part(new THREE.DodecahedronGeometry(7), 0x8c877b, 13, 3, 6),
-  ]),
-  house: () => merge([
-    part(box(110, 48, 74), 0xf0e2c8, 0, 24),
-    part(cylinder(0.1, 1, 1, 4), 0xbf6444, 0, 62, 0, [88, 30, 60], [0, Math.PI / 4, 0]),
-    part(box(14, 26, 2), 0x6a4b36, 0, 13, 38),
-    ...[-36, 36].map((x) => part(box(18, 16, 2), 0x5d86a0, x, 28, 38)),
-    ...[-36, 0, 36].map((x) => part(box(18, 16, 2), 0x5d86a0, x, 28, -38)),
   ]),
   parasol: () => merge([
     part(cylinder(0.8, 0.8, 28, 5), 0xeeeeee, 0, 14),

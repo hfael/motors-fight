@@ -79,7 +79,7 @@ const palmLeaf = () => branch(82, 110, 3.6, (t) => Math.sin(Math.PI * (0.12 + t 
 // Assemblage.
 
 /** Rassemble des images posées dans l'espace. Chacune est visible des deux côtés, avec le même éclairage. */
-class Cards {
+export class Cards {
   private readonly position: number[] = [];
   private readonly normal: number[] = [];
   private readonly uv: number[] = [];

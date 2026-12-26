@@ -74,7 +74,7 @@ export function placeProps(track: Track): Prop[] {
   const shore = shoreOf(track);
   const random = seededRandom(track.id.length * 7919);
   const props = tireStacks(track);
-  const zones = Object.values(placeVenue(track)).flat();
+  const zones: Zone[] = [...Object.values(placeVenue(track)).flat(), ...placeFields(track)];
   for (const [kind, density] of COUNTS[themeOf(track)]) {
     const count = Math.round((density * trackLength(track)) / 10000);
     let placed = 0;
@@ -210,6 +210,47 @@ export function placeVenue(track: Track): Venue {
   const venue = { stands, paddock, parking };
   venues.set(track, venue);
   return venue;
+}
+
+/** Terrain cultivé, ou village. */
+export interface Field extends Zone {
+  kind: 'lavender' | 'vine' | 'wheat' | 'village';
+}
+
+/** Champs et villages de chaque paysage : genre, nombre, longueur, profondeur, et distance au circuit. */
+const FIELDS: Record<Theme, [Field['kind'], count: number, length: number, depth: number, near: number, far: number][]> = {
+  coast: [['village', 1, 760, 520, 700, 1900], ['vine', 5, 420, 270, 40, 420]],
+  provence: [['village', 1, 760, 520, 600, 1900], ['lavender', 8, 460, 290, 30, 380], ['vine', 3, 420, 270, 40, 500], ['wheat', 3, 380, 240, 40, 500]],
+  mountain: [['village', 1, 760, 520, 500, 1900]],
+  industry: [],
+};
+
+const fieldsOf = new WeakMap<Track, Field[]>();
+
+/** Champs et villages posés autour du circuit, sans toucher la piste, les tribunes ni la plage. */
+export function placeFields(track: Track): Field[] {
+  const known = fieldsOf.get(track);
+  if (known) return known;
+  const random = seededRandom(track.id.length * 6151);
+  const shore = shoreOf(track);
+  const venue = Object.values(placeVenue(track)).flat();
+  const fields: Field[] = [];
+  for (const [kind, count, length, depth, near, far] of FIELDS[themeOf(track)]) {
+    for (let attempt = 0, placed = 0; attempt < 900 && placed < count; attempt++) {
+      const s = shapeAt(track, random() * trackLength(track));
+      const side = random() < 0.5 ? -1 : 1;
+      const p = beside(s, side * (track.roadWidth / 2 + RUNOFF + depth / 2 + near + random() * (far - near)));
+      const zone: Field = { kind, x: p.x, y: p.y, angle: s.heading, length, depth };
+      const points = zonePoints(zone);
+      if (points.some((q) => (shore && q.y > shore.beach - 120) || outsideEdge(track, q) < near * 0.6 || venue.some((other) => inZone(other, q, 60)) || fields.some((other) => inZone(other, q, 40)))) continue;
+      const heights = points.map((q) => naturalHeight(track, q));
+      if (Math.max(...heights) - Math.min(...heights) > (kind === 'village' ? 110 : 90)) continue;
+      fields.push(zone);
+      placed++;
+    }
+  }
+  fieldsOf.set(track, fields);
+  return fields;
 }
 
 /** Un spectateur debout derrière les glissières. */

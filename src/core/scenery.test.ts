@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inZone, placeCurbs, placeFans, placeProps, placeVenue, RADIUS, zonePoints } from './scenery';
+import { inZone, placeCurbs, placeFans, placeFields, placeProps, placeVenue, RADIUS, zonePoints } from './scenery';
 import { nearestOnTrack, RUNOFF, TRACKS } from './track';
 
 describe.each(TRACKS)('décor de $name', (track) => {
@@ -41,5 +41,23 @@ describe.each(TRACKS)('décor de $name', (track) => {
     const fans = placeFans(track);
     expect(fans.length).toBeGreaterThan(30);
     for (const fan of fans) expect(nearestOnTrack(track, fan).distance).toBeGreaterThan(track.roadWidth / 2 + RUNOFF + 5);
+  });
+});
+
+describe.each(TRACKS)('champs et villages de $name', (track) => {
+  const fields = placeFields(track);
+
+  it('restent hors de la piste, des dégagements et des tribunes', () => {
+    const zones = Object.values(placeVenue(track)).flat();
+    for (const field of fields) {
+      for (const p of zonePoints(field)) {
+        expect(nearestOnTrack(track, p).distance).toBeGreaterThan(track.roadWidth / 2 + RUNOFF);
+        expect([...zones, ...fields].some((other) => other !== field && inZone(other, p))).toBe(false);
+      }
+    }
+  });
+
+  it('ne sont pas envahis par les arbres et les maisons', () => {
+    for (const p of placeProps(track)) if (p.kind !== 'tires') expect(fields.some((field) => inZone(field, p, RADIUS[p.kind] * p.scale))).toBe(false);
   });
 });

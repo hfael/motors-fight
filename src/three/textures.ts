@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Look } from './looks';
 
 type Painter = (c: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -73,19 +74,108 @@ export const roadMarks = () => paint(512, 256, (c, w, h) => {
   c.fillRect(w * 0.968, 0, w * 0.02, h);
 });
 
-/** Dégagement du Paul-Ricard : bandes bleues le long de la piste, puis rouges près des glissières. */
-export const runoff = () => paint(512, 256, (c, w, h) => {
-  const stripes = 13;
-  const size = w / stripes;
-  for (let i = 0; i < stripes; i++) {
-    const red = i >= 9;
-    c.fillStyle = i % 2 ? '#3d4146' : red ? '#c23b30' : '#2f86c1';
-    c.fillRect(i * size, 0, size + 1, h);
-  }
-  for (let i = 0; i < 5000; i++) {
+/** Grain du bitume et poussière, par-dessus une couleur. */
+function dust(c: CanvasRenderingContext2D, w: number, h: number, count: number): void {
+  for (let i = 0; i < count; i++) {
     c.fillStyle = i % 2 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.1)';
     c.fillRect(Math.random() * w, Math.random() * h, 2, 2);
   }
+}
+
+/** Dégagements, de la piste (à gauche) aux glissières (à droite). */
+export const RUNOFFS: Record<Look['runoff'], () => THREE.Texture> = {
+  // Paul-Ricard : bandes bleues le long de la piste, puis rouges près des glissières.
+  ricard: () => paint(512, 256, (c, w, h) => {
+    const stripes = 13;
+    const size = w / stripes;
+    for (let i = 0; i < stripes; i++) {
+      const red = i >= 9;
+      c.fillStyle = i % 2 ? '#3d4146' : red ? '#c23b30' : '#2f86c1';
+      c.fillRect(i * size, 0, size + 1, h);
+    }
+    dust(c, w, h, 5000);
+  }),
+  // Bande d'herbe tondue, puis bac à graviers ratissé.
+  gravel: () => paint(512, 512, (c, w, h) => {
+    grain(c, w, h, '#cdb58a', 'rgba(120,95,60,.45)', 'rgba(250,235,200,.55)', 16000);
+    c.strokeStyle = 'rgba(120,95,60,.22)';
+    c.lineWidth = 3;
+    for (let x = w * 0.3; x < w * 0.97; x += 13) c.strokeRect(x, -5, 0, h + 10);
+    c.fillStyle = '#6f7c3f';
+    c.fillRect(0, 0, w * 0.22, h);
+    for (let i = 0; i < 5200; i++) {
+      c.fillStyle = `hsl(${66 + Math.random() * 30}, 38%, ${24 + Math.random() * 22}%)`;
+      c.fillRect(Math.random() ** 1.2 * w * 0.25, Math.random() * h, 2, 5);
+    }
+    c.fillStyle = 'rgba(70,75,45,.5)';
+    for (let i = 0; i < 260; i++) c.fillRect(w * (0.93 + Math.random() * 0.07), Math.random() * h, 4, 6);
+  }),
+  // Bitume gris bordé de jaune et noir, comme sur une zone industrielle.
+  tarmac: () => paint(512, 256, (c, w, h) => {
+    grain(c, w, h, '#5a5e62', 'rgba(30,32,35,.35)', 'rgba(150,152,155,.25)', 9000);
+    c.fillStyle = '#e3b21c';
+    c.fillRect(w * 0.3, 0, w * 0.05, h);
+    c.fillRect(w * 0.42, 0, w * 0.025, h);
+    c.save();
+    c.beginPath();
+    c.rect(w * 0.86, 0, w * 0.14, h);
+    c.clip();
+    c.fillRect(w * 0.86, 0, w * 0.14, h);
+    c.fillStyle = '#1b1d20';
+    for (let y = -h; y < h * 2; y += 64) {
+      c.beginPath();
+      c.moveTo(w * 0.86, y);
+      c.lineTo(w, y + 60);
+      c.lineTo(w, y + 92);
+      c.lineTo(w * 0.86, y + 32);
+      c.fill();
+    }
+    c.restore();
+    dust(c, w, h, 5000);
+  }),
+  // Bande verte peinte, puis pelouse tondue en damier.
+  alpine: () => paint(512, 512, (c, w, h) => {
+    for (let k = 0; k < 2; k++) {
+      c.fillStyle = k ? '#557d35' : '#648f3d';
+      c.fillRect(0, (k * h) / 2, w, h / 2);
+    }
+    for (let i = 0; i < 15000; i++) {
+      c.fillStyle = `hsla(${84 + Math.random() * 28}, 42%, ${22 + Math.random() * 26}%, .55)`;
+      c.fillRect(Math.random() * w, Math.random() * h, 2, 4);
+    }
+    c.fillStyle = '#3f7f4c';
+    c.fillRect(0, 0, w * 0.14, h);
+    c.fillStyle = '#f1f1ec';
+    c.fillRect(w * 0.14, 0, w * 0.018, h);
+  }),
+};
+
+/** Grillage de sécurité. */
+export const fenceMesh = () => paint(256, 256, (c, w, h) => {
+  c.strokeStyle = 'rgba(205,212,216,.8)';
+  c.lineWidth = 2.4;
+  for (let k = -8; k <= 8; k++) {
+    c.beginPath();
+    c.moveTo((k * w) / 8, 0);
+    c.lineTo((k * w) / 8 + w, h);
+    c.moveTo((k * w) / 8 + w, 0);
+    c.lineTo((k * w) / 8, h);
+    c.stroke();
+  }
+});
+
+/** Panneau de distance avant un freinage. */
+export const distanceBoard = (metres: number) => paint(256, 256, (c, w, h) => {
+  c.fillStyle = '#fbfbf8';
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = '#c8221c';
+  const bars = metres / 50;
+  for (let i = 0; i < bars; i++) c.fillRect(34, 170 + i * 26 - (bars - 1) * 6, w - 68, 15);
+  c.fillStyle = '#14171c';
+  c.font = '900 118px sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(String(metres), w / 2, 84);
 });
 
 export const checker = () => paint(256, 64, (c, w, h) => {
@@ -103,7 +193,7 @@ export const banner = (text: string, color = '#c62828') => paint(1024, 128, (c, 
   c.font = '900 italic 92px sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(text, w / 2, h / 2 + 6);
+  c.fillText(text, w / 2, h / 2 + 6, w * 0.94);
 });
 
 /** Panneau rond de limitation de vitesse. */
