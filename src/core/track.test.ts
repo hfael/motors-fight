@@ -5,7 +5,7 @@ import { computeStats, DEFAULT_SETUP } from './car';
 import { stepCar } from './physics';
 import { advance, startProgress } from './race';
 import { slopeAt } from './terrain';
-import { nearestOnTrack, pointAlong, RUNOFF, shapeAt, trackLength, TRACKS } from './track';
+import { beside, nearestOnTrack, pointAlong, RUNOFF, shapeAt, trackLength, TRACKS } from './track';
 import type { CarState, Track } from './types';
 
 /** Fait rouler l'ordinateur seul. Rend le temps de course et la part du temps hors piste. */
@@ -57,10 +57,11 @@ describe.each(TRACKS)('circuit $name', (track) => {
   });
 
   it('retient les voitures dans les glissières', () => {
-    // Loin du paddock, un peu au-delà de la glissière de droite.
-    const { heading, ...p } = shapeAt(track, trackLength(track) / 4);
-    const [nx, ny] = [-Math.sin(heading), Math.cos(heading)];
+    // Loin du paddock, un peu au-delà de la glissière de droite, là où aucune autre portion du circuit n'est plus proche.
     const out = track.roadWidth / 2 + RUNOFF + 40;
+    const { heading, ...p } = Array.from({ length: 100 }, (_, i) => shapeAt(track, trackLength(track) / 4 + i * 60))
+      .find((s) => nearestOnTrack(track, beside(s, out)).distance > out - 1)!;
+    const [nx, ny] = [-Math.sin(heading), Math.cos(heading)];
     const inside: CarState = { x: p.x, y: p.y, heading: 0, vx: 10, vy: 0 };
     expect(keepInside(track, inside)).toEqual({ car: inside, impact: 0 });
     const { car, impact } = keepInside(track, { x: p.x + nx * out, y: p.y + ny * out, heading: 0, vx: nx * 300, vy: ny * 300 });

@@ -18,7 +18,7 @@ export interface Pits {
 const PITS: Record<string, Pits> = {
   littoral: { side: -1, half: 380, taper: 800 },
   'zone-industrielle': { side: 1, half: 380, taper: 800 },
-  provence: { side: 1, half: 380, taper: 800 },
+  provence: { side: -1, half: 380, taper: 800 },
   montagne: { side: -1, half: 304, taper: 620 },
 };
 export const pitsOf = (track: Track): Pits => PITS[track.id] ?? PITS.littoral;
