@@ -4,6 +4,8 @@ import { inZone, outsideZone, placeFields, placeVenue, seededRandom, type Field 
 import { heightAt, terrainOf } from '../core/terrain';
 import { beside, nearestOnTrack, shapeAt, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
+import { fortress, mudHouse } from './desert';
+import type { Look } from './looks';
 import { merge, part } from './parts';
 import { banner, distanceBoard, fenceMesh } from './textures';
 import { tiles } from './tiles';
@@ -18,7 +20,7 @@ const SPONSORS: [string, string][] = [
 ];
 
 /** Un objet au bord de la piste, tourné vers elle : +z du modèle regarde la route. */
-interface Stand extends Point {
+export interface Stand extends Point {
   turn: number;
   height: number;
   /** Inclinaison le long de la piste. */
@@ -26,7 +28,7 @@ interface Stand extends Point {
 }
 
 /** Place un objet à `offset` de la ligne centrale. `half` : demi-longueur, pour suivre la pente. */
-function trackside(track: Track, along: number, side: number, offset: number, half = 0): Stand {
+export function trackside(track: Track, along: number, side: number, offset: number, half = 0): Stand {
   const s = shapeAt(track, along);
   const p = beside(s, side * offset);
   const [dx, dy] = [Math.cos(s.heading) * half, Math.sin(s.heading) * half];
@@ -35,7 +37,7 @@ function trackside(track: Track, along: number, side: number, offset: number, ha
   return { ...p, turn: side < 0 ? -s.heading : -s.heading - Math.PI, height, pitch: half ? -side * Math.atan2(front - back, half * 2) : 0 };
 }
 
-function put(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.Material, stands: Stand[], shadow = true): void {
+export function put(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.Material, stands: Stand[], shadow = true): void {
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YZX';
   for (const group of tiles(stands, (p) => p)) {
@@ -55,7 +57,7 @@ function put(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE
 const painted = (roughness = 0.8) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
 
 /** Vrai si un objet à cet endroit ne tombe ni sur une autre portion du circuit, ni devant les garages. */
-function clear(track: Track, along: number, side: number, offset: number): boolean {
+export function clear(track: Track, along: number, side: number, offset: number): boolean {
   const { side: pitSide, half, taper } = pitsOf(track);
   if (side === pitSide && Math.abs(fromStart(track, along)) < half + taper + 60) return false;
   return nearestOnTrack(track, beside(shapeAt(track, along), side * offset)).distance > offset - 6;
@@ -214,7 +216,7 @@ const window_ = (x: number, y: number, z: number, shutter: number) => [
 ];
 
 /** Mas en pierre : deux corps de bâtiment, tuiles rondes, volets et cheminée. */
-export function farmhouse(): THREE.BufferGeometry {
+function farmhouse(): THREE.BufferGeometry {
   const shutter = 0x7fa3b5;
   return merge([
     part(box(84, 42, 50), 0xf0dfc2, -8, 21, 0), part(gable(90, 17, 58), 0xc06a45, -8, 42, 0),
@@ -230,7 +232,7 @@ export function farmhouse(): THREE.BufferGeometry {
 }
 
 /** Chalet : soubassement en pierre, étage en bois, toit large et balcon fleuri. */
-export function chalet(): THREE.BufferGeometry {
+function chalet(): THREE.BufferGeometry {
   const wood = 0x7d5233;
   const flowers = [-30, -18, -6, 6, 18, 30].map((x, i) => part(new THREE.IcosahedronGeometry(3), i % 2 ? 0xd6342c : 0xe86a90, x, 29, 41));
   return merge([
@@ -257,8 +259,10 @@ function church(mountain: boolean): THREE.BufferGeometry {
   ]);
 }
 
+export const HOMES: Record<Look['homes'], () => THREE.BufferGeometry> = { farm: farmhouse, chalet, mud: mudHouse };
+
 /** Un village : maisons serrées autour de l'église. */
-function addVillage(scene: THREE.Scene, track: Track, field: Field, mountain: boolean): void {
+function addVillage(scene: THREE.Scene, track: Track, field: Field, homes: Look['homes']): void {
   const random = seededRandom(track.id.length * 877);
   const [cos, sin] = [Math.cos(field.angle), Math.sin(field.angle)];
   const at = (u: number, v: number, turn: number): Stand => {
@@ -266,15 +270,15 @@ function addVillage(scene: THREE.Scene, track: Track, field: Field, mountain: bo
     const height = Math.min(...[[0, 0], [45, 45], [-45, 45], [45, -45], [-45, -45]].map(([x, y]) => heightAt(track, { x: p.x + x, y: p.y + y })));
     return { ...p, turn: -field.angle + turn, height, pitch: 0 };
   };
-  const homes: Stand[] = [];
+  const houses: Stand[] = [];
   for (let u = -300; u <= 300; u += 150) {
     for (let v = -190; v <= 190; v += 126) {
       if (Math.abs(u) < 100 && Math.abs(v) < 70) continue;
-      homes.push(at(u + (random() - 0.5) * 34, v + (random() - 0.5) * 24, (random() - 0.5) * 0.5 + (random() < 0.4 ? Math.PI : 0)));
+      houses.push(at(u + (random() - 0.5) * 34, v + (random() - 0.5) * 24, (random() - 0.5) * 0.5 + (random() < 0.4 ? Math.PI : 0)));
     }
   }
-  put(scene, mountain ? chalet() : farmhouse(), painted(0.9), homes);
-  put(scene, church(mountain), painted(0.9), [at(0, 0, 0.2)]);
+  put(scene, HOMES[homes](), painted(0.9), houses);
+  put(scene, homes === 'mud' ? fortress() : church(homes === 'chalet'), painted(0.9), [at(0, 0, 0.2)]);
 }
 
 /** Montgolfières au loin. */
@@ -302,11 +306,11 @@ function addBalloons(scene: THREE.Scene, track: Track, count: number): void {
 }
 
 /** Tout ce qui habille le bord de la piste et l'arrière-plan proche. */
-export function addTrackside(scene: THREE.Scene, track: Track, balloons: number, mountain: boolean): void {
+export function addTrackside(scene: THREE.Scene, track: Track, { balloons, homes }: Look): void {
   addBoards(scene, track);
   addFences(scene, track);
   addMarshals(scene, track);
   addFootbridges(scene, track);
-  for (const field of placeFields(track)) if (field.kind === 'village') addVillage(scene, track, field, mountain);
+  for (const field of placeFields(track)) if (field.kind === 'village') addVillage(scene, track, field, homes);
   addBalloons(scene, track, balloons);
 }

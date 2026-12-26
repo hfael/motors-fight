@@ -98,10 +98,10 @@ export class DuoScene extends Phaser.Scene {
     });
     if (session.host) {
       TRACKS.forEach((track, i) => {
-        textButton(this, 840 + (i % 2) * 240, 420 + Math.floor(i / 2) * 70, track.name, () => {
+        textButton(this, 760 + (i % 3) * 200, 420 + Math.floor(i / 3) * 62, track.name, () => {
           session.link.send({ type: 'start', trackId: track.id });
           this.scene.start('race', { trackId: track.id, duo: true });
-        }).setFontSize(24).setPadding(16, 10);
+        }).setFontSize(20).setPadding(12, 9);
       });
     }
     textButton(this, 800, 620, 'Garage', () => this.scene.start('garage', { back: 'duo' }));

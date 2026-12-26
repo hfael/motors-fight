@@ -20,6 +20,9 @@ const PITS: Record<string, Pits> = {
   'zone-industrielle': { side: 1, half: 380, taper: 800 },
   provence: { side: -1, half: 380, taper: 800 },
   montagne: { side: -1, half: 304, taper: 620 },
+  desert: { side: -1, half: 380, taper: 800 },
+  metropole: { side: -1, half: 304, taper: 560 },
+  foret: { side: -1, half: 380, taper: 800 },
 };
 export const pitsOf = (track: Track): Pits => PITS[track.id] ?? PITS.littoral;
 

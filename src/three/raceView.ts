@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { boxAt, pitZone } from '../core/pitStop';
 import { pitsOf } from '../core/pits';
+import { themeOf } from '../core/scenery';
 import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
 import { createCar, PLANS } from './cars';
 import { Cockpit, type Dash } from './cockpit';
 import { Flames } from './flames';
+import { LOOKS } from './looks';
+import { DAY, type Mood } from './mood';
+import { addCarLights } from './night';
 import { createPitCrew, type PitCrew } from './pitCrew';
 import { GiantScreens } from './screens';
 import { disposeScene, environment, filmStage, openAir, renderStage } from './stage';
@@ -16,7 +20,6 @@ const WHEEL_RADIUS = 4.25;
 const ROAD_LIFT = 1;
 /** Combinaisons, une couleur par équipe. */
 const CREW_COLORS = [0xc8322b, 0x2f6fa8, 0xe0a92e, 0x3c7d55];
-const SUN = new THREE.Vector3(-420, 760, -340);
 
 interface CarView {
   group: THREE.Group;
@@ -42,17 +45,17 @@ export interface PitView {
 const CREW_AHEAD = 190;
 const CREW_STAYS = 3;
 
-export function addLights(scene: THREE.Scene, shadowRange: number): THREE.DirectionalLight {
+export function addLights(scene: THREE.Scene, shadowRange: number, { sun: { from, color, intensity }, fill, shine }: Mood = DAY): THREE.DirectionalLight {
   // Reflets sur la peinture et les vitres.
   scene.environment = environment();
-  scene.environmentIntensity = 0.45;
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x77704f, 1));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 3);
+  scene.environmentIntensity = shine;
+  scene.add(new THREE.HemisphereLight(fill.sky, fill.ground, fill.intensity));
+  const sun = new THREE.DirectionalLight(color, intensity);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -shadowRange, right: shadowRange, top: shadowRange, bottom: -shadowRange, near: 50, far: 2600 });
   sun.shadow.normalBias = 1.2;
-  sun.position.copy(SUN);
+  sun.position.set(...from);
   scene.add(sun, sun.target);
   return sun;
 }
@@ -63,6 +66,7 @@ const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.
 export class RaceView {
   private readonly scene: THREE.Scene;
   private readonly camera = new THREE.PerspectiveCamera(62, 1, 4, 16000);
+  private readonly mood: Mood;
   private readonly sun: THREE.DirectionalLight;
   private readonly cars: CarView[];
   private readonly sky: THREE.Object3D | undefined;
@@ -89,7 +93,8 @@ export class RaceView {
   constructor(private readonly track: Track, private readonly setups: CarSetup[], names: string[] = []) {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
-    this.sun = addLights(this.scene, 700);
+    this.mood = LOOKS[themeOf(track)].mood ?? DAY;
+    this.sun = addLights(this.scene, 700, this.mood);
     this.order = setups.map((_, i) => i);
     this.screens = new GiantScreens(this.scene, track, setups.map(({ color }, i) => ({ name: names[i] ?? '', color })));
     this.cars = setups.map((setup, i) => {
@@ -98,13 +103,14 @@ export class RaceView {
       group.rotation.order = 'YZX';
       // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
       group.traverse((o) => {
-        if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: openAir(), envMapIntensity: 0.95 });
+        if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: openAir(this.mood), envMapIntensity: 0.95 });
       });
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
       const front = [find('fl'), find('fr')].filter((w) => w !== undefined);
       const wheels = [...front, find('rl'), find('rr')].filter((w) => w !== undefined);
       const flames = new Flames(group.userData.exhausts as THREE.Vector3[]);
       group.add(flames.mesh);
+      if (this.mood.night) addCarLights(group, i === 0);
       this.scene.add(group);
       return { group, wheels, front, heading: 0, steer: 0, flames, crew: null, crewBox: 0, freeFor: 0 };
     });
@@ -259,7 +265,7 @@ export class RaceView {
     this.camera.updateProjectionMatrix();
     // L'ombre suit la voiture, un peu en avant.
     this.sun.target.position.set(car.x + cos * 300, base, car.y + sin * 300);
-    this.sun.position.copy(this.sun.target.position).add(SUN);
+    this.sun.position.copy(this.sun.target.position).add(new THREE.Vector3(...this.mood.sun.from));
   }
 
   dispose(): void {

@@ -50,6 +50,22 @@ function grain(c: CanvasRenderingContext2D, w: number, h: number, base: string, 
 export const gravel = () => paint(512, 512, (c, w, h) => grain(c, w, h, '#85877f', 'rgba(60,62,58,.4)', 'rgba(170,168,155,.4)', 9000));
 export const sand = () => paint(256, 256, (c, w, h) => grain(c, w, h, '#e6d2a0', 'rgba(180,150,95,.35)', 'rgba(255,245,215,.5)', 2500));
 
+/** Sable ridé par le vent. */
+export const dunes = () => paint(512, 512, (c, w, h) => {
+  grain(c, w, h, '#e2bd8a', 'rgba(150,105,60,.3)', 'rgba(255,232,195,.45)', 12000);
+  for (let i = 0; i < 32; i++) {
+    const y = (i / 32) * h;
+    for (const [shift, color] of [[0, 'rgba(140,92,52,.2)'], [5, 'rgba(255,236,200,.24)']] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = 4;
+      c.beginPath();
+      // Deux ondes entières par image : les bords se raccordent.
+      for (let x = 0; x <= w; x += 8) c.lineTo(x, y + shift + 7 * Math.sin((x / w) * Math.PI * 4 + i * 0.55) + 3 * Math.sin((x / w) * Math.PI * 10 + i));
+      c.stroke();
+    }
+  }
+});
+
 export const water = () => paint(256, 256, (c, w, h) => {
   c.fillStyle = '#2b7fa6';
   c.fillRect(0, 0, w, h);
@@ -131,6 +147,42 @@ export const RUNOFFS: Record<Look['runoff'], () => THREE.Texture> = {
       c.fill();
     }
     c.restore();
+    dust(c, w, h, 5000);
+  }),
+  // Bandes turquoise et orange, que le sable recouvre peu à peu.
+  oasis: () => paint(512, 512, (c, w, h) => {
+    grain(c, w, h, '#6a625c', 'rgba(40,34,30,.35)', 'rgba(200,180,155,.3)', 9000);
+    const size = w / 12;
+    for (let i = 0; i < 9; i++) {
+      if (i % 2) continue;
+      c.fillStyle = i > 5 ? '#d9772c' : '#1f9c9c';
+      c.fillRect(i * size, 0, size, h);
+    }
+    for (let i = 0; i < 26000; i++) {
+      const x = Math.random();
+      if (Math.random() > 0.06 + 0.94 * x ** 2.2) continue;
+      c.fillStyle = i % 2 ? 'rgba(226,185,132,.75)' : 'rgba(205,160,108,.7)';
+      c.fillRect(x * w, Math.random() * h, 3 + Math.random() * 5, 2 + Math.random() * 3);
+    }
+    dust(c, w, h, 3000);
+  }),
+  // Rue de grande ville : hachures blanches, puis bandes rose et bleue le long du mur.
+  street: () => paint(512, 256, (c, w, h) => {
+    grain(c, w, h, '#43474f', 'rgba(20,22,26,.35)', 'rgba(130,135,145,.22)', 9000);
+    c.fillStyle = '#d9dde2';
+    for (let y = -h; y < h * 2; y += 64) {
+      c.beginPath();
+      c.moveTo(w * 0.08, y);
+      c.lineTo(w * 0.4, y + 64);
+      c.lineTo(w * 0.4, y + 84);
+      c.lineTo(w * 0.08, y + 20);
+      c.fill();
+    }
+    c.fillRect(w * 0.42, 0, w * 0.018, h);
+    c.fillStyle = '#d42a86';
+    c.fillRect(w * 0.7, 0, w * 0.09, h);
+    c.fillStyle = '#2a7fe0';
+    c.fillRect(w * 0.82, 0, w * 0.09, h);
     dust(c, w, h, 5000);
   }),
   // Bande verte peinte, puis pelouse tondue en damier.

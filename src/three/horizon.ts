@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import { seededRandom } from '../core/scenery';
 import { smoothstep } from '../core/relief';
 import type { Look, Range } from './looks';
+import { DAY } from './mood';
 
-/** Direction du soleil dans la course, pour éclairer les montagnes du même côté. */
-const SUN = new THREE.Vector3(-420, 760, -340).normalize();
 const SEGMENTS = 420;
 const ROWS = 14;
 
@@ -24,8 +23,14 @@ function ringNoise(seed: number): (turn: number, turns: number, row: number) => 
 }
 
 /** Chaîne de montagnes ou de collines autour de la caméra, avec ses ravins, éclairée par le soleil. */
-function range(look: Look, { radius, height, sharp, low, high, cap, haze }: Range, seed: number, open: (angle: number) => number): THREE.BufferGeometry {
+function range(look: Look, { radius, height, sharp, mesa, low, high, cap, haze }: Range, seed: number, open: (angle: number) => number): THREE.BufferGeometry {
   const noise = ringNoise(seed);
+  // Le relief est éclairé du même côté que la piste, et prend la couleur du soleil.
+  const { sun, fill } = look.mood ?? DAY;
+  const from = new THREE.Vector3(...sun.from).normalize();
+  const warm = new THREE.Color(sun.color).multiplyScalar(0.85);
+  const cool = look.mood ? new THREE.Color(fill.sky).multiplyScalar(0.5) : new THREE.Color(0.34, 0.34, 0.34);
+  if (!look.mood) warm.setScalar(0.85);
   const crest = (turn: number): number => {
     let sum = 0;
     let total = 0;
@@ -35,6 +40,8 @@ function range(look: Look, { radius, height, sharp, low, high, cap, haze }: Rang
       total += weight;
     }
     const k = Math.min(1, Math.max(0, (sum / total - 0.24) / 0.56));
+    // Des plateaux séparés par des vallées à pic.
+    if (mesa) return 0.1 + 0.55 * smoothstep(k, 0.3, 0.42) + 0.35 * smoothstep(k, 0.6, 0.68) + 0.04 * noise(turn, 89, 0);
     return 0.1 + 0.9 * k ** (sharp ? 1.35 : 1.1);
   };
   const position: number[] = [];
@@ -78,8 +85,9 @@ function range(look: Look, { radius, height, sharp, low, high, cap, haze }: Rang
     const patch = noise(turn, 110, y * 9);
     const color = bottom.clone().lerp(summit, smoothstep(y + (patch - 0.5) * 0.3, 0.05, 0.75));
     if (cap && white) color.lerp(white, smoothstep(y + (patch - 0.5) * 0.35, cap[1] - 0.07, cap[1] + 0.09));
-    const light = 0.34 + 0.85 * Math.max(0, n.dot(SUN)) + 0.16 * (patch - 0.5);
-    color.multiplyScalar(light);
+    const facing = Math.max(0, n.dot(from));
+    const grain = 0.16 * (patch - 0.5);
+    color.setRGB(color.r * (cool.r + warm.r * facing + grain), color.g * (cool.g + warm.g * facing + grain), color.b * (cool.b + warm.b * facing + grain));
     // La brume est plus épaisse en bas.
     color.lerp(mist, Math.min(1, haze + 0.22 * (1 - smoothstep(y, 0, 0.3))));
     color.toArray(colors, k * 3);

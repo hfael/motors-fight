@@ -25,6 +25,18 @@ export const TRACK_REWARDS: Record<string, { podium: Reward; win: Reward }> = {
     podium: { id: 'color-gold', label: 'Or', kind: 'color', value: 0xd4a017 },
     win: { id: 'kit-race', label: "Kit course : ailettes et prise d'air de toit", kind: 'kit', value: 'race' },
   },
+  desert: {
+    podium: { id: 'color-terracotta', label: 'Terre cuite', kind: 'color', value: 0xb5532d },
+    win: { id: 'color-champagne', label: 'Champagne', kind: 'color', value: 0xe6cf9e },
+  },
+  metropole: {
+    podium: { id: 'color-ultraviolet', label: 'Ultraviolet', kind: 'color', value: 0x5a2be0 },
+    win: { id: 'color-neon', label: 'Vert néon', kind: 'color', value: 0x3dff6e },
+  },
+  foret: {
+    podium: { id: 'color-chestnut', label: 'Châtaigne', kind: 'color', value: 0x6b3a22 },
+    win: { id: 'color-emerald', label: 'Émeraude', kind: 'color', value: 0x0f7a4f },
+  },
 };
 
 export const REWARDS: Reward[] = Object.values(TRACK_REWARDS).flatMap(({ podium, win }) => [podium, win]);

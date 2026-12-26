@@ -49,6 +49,8 @@ function samplesOf(track: Track): Sample[] {
 
 /** Distance sur laquelle deux portions voisines mélangent leurs hauteurs. */
 const SOFTNESS = 170;
+/** Hauteur des ondulations loin de la piste. */
+const WAVES: Record<string, number> = { montagne: 85, desert: 70, foret: 75, metropole: 8 };
 
 /**
  * Relief naturel, avant d'aplanir les tribunes et le paddock. C'est une seule surface lisse :
@@ -64,5 +66,5 @@ export function naturalHeight(track: Track, p: Point): number {
   }
   const wild = smoothstep(nearestOnTrack(track, p).distance, 350, 1500);
   const waves = Math.sin(p.x / 310) * Math.cos(p.y / 370) + 0.6 * Math.sin(p.x / 170 + p.y / 210);
-  return sum / total + wild * waves * (track.id === 'montagne' ? 85 : 38);
+  return sum / total + wild * waves * (WAVES[track.id] ?? 38);
 }

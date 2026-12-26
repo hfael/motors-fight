@@ -7,14 +7,17 @@ import { beside, nearestOnTrack, RUNOFF, shapeAt, trackLength } from '../core/tr
 import type { Point, Track } from '../core/types';
 import { PLANTS, type PlantKind } from './foliage';
 import { merge, part } from './parts';
+import { addBuildings, addSkyline, bigWheel } from './city';
 import { addHorizon, enrichGround } from './horizon';
 import { LOOKS, type Look } from './looks';
 import { addMeadow } from './meadow';
-import { MODELS, TINTS } from './props';
+import { drifting, skyDome } from './mood';
+import { addLamps } from './night';
+import { MODELS, THEME_TINTS, TINTS, type ModelKind } from './props';
 import { ground, strip, type Station } from './strips';
 import * as tex from './textures';
 import { tiles } from './tiles';
-import { addTrackside, chalet, farmhouse } from './trackside';
+import { addTrackside, HOMES } from './trackside';
 import { addVenue } from './venue';
 
 /** Hauteur des couches de sol au-dessus du terrain, assez écartées pour ne pas scintiller. */
@@ -57,7 +60,7 @@ interface Placed extends Point {
   height: number;
   /** Inclinaison vers l'avant, pour suivre la pente. */
   pitch?: number;
-  color?: number;
+  color?: THREE.ColorRepresentation;
 }
 
 const solid = (roughness: number) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
@@ -93,12 +96,13 @@ function addSky(scene: THREE.Scene, theme: Theme, look: Look): void {
   const sky = new THREE.Group();
   sky.name = 'sky';
   scene.add(sky);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.MeshBasicMaterial({ map: tex.photo('sky'), side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
+  const dome = look.mood ? skyDome(look.mood) : new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.MeshBasicMaterial({ map: tex.photo('sky'), side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
   dome.renderOrder = -200;
   dome.frustumCulled = false;
   sky.add(dome);
 
   addHorizon(sky, look, theme === 'coast');
+  if (theme === 'city') addSkyline(sky, look);
 }
 
 /** Terrain : la grille des hauteurs, creusée sous la route, puis un sol plat jusqu'à l'horizon. */
@@ -222,6 +226,8 @@ function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
       // Pas de glissière là où elle tomberait sur une autre partie du circuit.
       if (nearestOnTrack(track, p).distance < offset - 6) continue;
       const q = beside(next, side * (edgeAt(track, along + spacing, side) + 4));
+      // Au creux d'une épingle, les glissières se rejoindraient en un seul point.
+      if ((q.x - p.x) * Math.cos(s.heading) + (q.y - p.y) * Math.sin(s.heading) < spacing * 0.2) continue;
       const angle = Math.atan2(q.y - p.y, q.x - p.x);
       rails.push({ ...p, angle, ...lying(track, p, angle, 20) });
     }
@@ -247,15 +253,30 @@ function footing(track: Track, p: Prop): number {
   return Math.min(...[[0, 0], [r, r], [r, -r], [-r, r], [-r, -r]].map(([x, y]) => heightAt(track, { x: p.x + x, y: p.y + y })));
 }
 
+const GROUNDS: Record<Look['ground'], () => THREE.Texture> = { grass: () => tex.photo('grass'), asphalt: () => tex.photo('asphalt'), gravel: tex.gravel, sand: tex.dunes };
+
+/** Grande roue, au large de la piste, du côté où la place ne manque pas. */
+function addWheel(scene: THREE.Scene, track: Track): void {
+  const total = trackLength(track);
+  const spots = [-1, 1].flatMap((side) => Array.from({ length: 60 }, (_, i) => beside(shapeAt(track, (i / 60) * total), side * 1150)));
+  const p = spots.reduce((best, q) => (nearestOnTrack(track, q).distance > nearestOnTrack(track, best).distance ? q : best));
+  const near = shapeAt(track, nearestOnTrack(track, p).progress * total);
+  const wheel = bigWheel();
+  wheel.name = 'wheel';
+  wheel.position.set(p.x, heightAt(track, p) - 6, p.y);
+  wheel.rotation.y = Math.atan2(near.x - p.x, near.y - p.y) + 0.35;
+  scene.add(wheel);
+}
+
 /** Construit tout le circuit. Les voitures et la caméra viennent de RaceView. */
 export function buildWorld(track: Track): THREE.Scene {
   const scene = new THREE.Scene();
   const theme = themeOf(track);
   const look = LOOKS[theme];
-  scene.fog = new THREE.Fog(look.haze, 2600, 9000);
+  scene.fog = new THREE.Fog(look.haze, ...(look.fog ?? [2600, 9000]));
   addSky(scene, theme, look);
 
-  const grass = enrichGround(new THREE.MeshStandardMaterial({ map: theme === 'industry' ? tex.gravel() : tex.photo('grass'), roughness: 1 }), look.soil);
+  const grass = enrichGround(new THREE.MeshStandardMaterial({ map: GROUNDS[look.ground](), roughness: 1 }), look.soil);
   addTerrain(scene, track, grass);
   const shore = shoreOf(track);
   if (shore) {
@@ -268,7 +289,10 @@ export function buildWorld(track: Track): THREE.Scene {
 
   addRoad(scene, track, grass, look);
   addCurbsAndRails(scene, track);
-  addTrackside(scene, track, look.balloons, theme === 'mountain');
+  addTrackside(scene, track, look);
+  if (look.mood?.night) addLamps(scene, track);
+  if (look.mood?.drift) scene.add(drifting(look.mood.drift));
+  if (theme === 'city') addWheel(scene, track);
   addMeadow(scene, track, look);
   const { tarmac, lines } = addVenue(scene, track);
   if (tarmac) ground(scene, tarmac.translate(0, LIFT.pad, 0), new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }));
@@ -276,12 +300,14 @@ export function buildWorld(track: Track): THREE.Scene {
 
   const byKind = new Map<PropKind, Prop[]>();
   for (const p of placeProps(track)) byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p]);
+  addBuildings(scene, [...(byKind.get('tower') ?? []), ...(byKind.get('block') ?? [])].map((p) => ({ ...p, height: footing(track, p) })));
   for (const [kind, props] of byKind) {
+    if (kind === 'tower' || kind === 'block') continue;
     const floating = kind === 'boat' || kind === 'parasol';
-    const items = props.map((p) => ({ ...p, height: floating ? 0.5 : footing(track, p), color: TINTS[kind]?.[p.variant] }));
+    const items = props.map((p) => ({ ...p, height: floating ? 0.5 : footing(track, p), color: (THEME_TINTS[theme]?.[kind] ?? TINTS[kind])?.[p.variant] }));
     if (kind in PLANTS) addPlants(scene, kind as PlantKind, items);
-    else if (kind === 'house') instances(scene, theme === 'mountain' ? chalet() : farmhouse(), items);
-    else instances(scene, MODELS[kind as Exclude<PropKind, PlantKind | 'house'>](), items);
+    else if (kind === 'house') instances(scene, HOMES[look.homes](), items);
+    else instances(scene, MODELS[kind as ModelKind](), items);
   }
   return scene;
 }

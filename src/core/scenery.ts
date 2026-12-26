@@ -3,10 +3,11 @@ import { edgeAt, outsideEdge, pitsOf } from './pits';
 import { beside, nearestOnTrack, RUNOFF, shapeAt, trackLength } from './track';
 import type { Point, Track } from './types';
 
-export type Theme = 'coast' | 'industry' | 'provence' | 'mountain';
+export type Theme = 'coast' | 'industry' | 'provence' | 'mountain' | 'desert' | 'city' | 'forest';
 export type PropKind =
   | 'palm' | 'tree' | 'oak' | 'fir' | 'bush' | 'rock' | 'house' | 'parasol' | 'boat'
-  | 'warehouse' | 'container' | 'tank' | 'pallet' | 'tires';
+  | 'warehouse' | 'container' | 'tank' | 'pallet' | 'tires'
+  | 'cactus' | 'butte' | 'tent' | 'camel' | 'tower' | 'block';
 
 export interface Prop extends Point {
   kind: PropKind;
@@ -35,9 +36,10 @@ export function shoreOf(track: Track): { beach: number; sea: number } | null {
 export const RADIUS: Record<PropKind, number> = {
   palm: 34, tree: 38, oak: 36, fir: 30, bush: 18, rock: 18, house: 75, parasol: 20, boat: 40,
   warehouse: 150, container: 48, tank: 62, pallet: 18, tires: 16,
+  cactus: 16, butte: 120, tent: 42, camel: 26, tower: 105, block: 125,
 };
 
-const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry', provence: 'provence', montagne: 'mountain' };
+const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry', provence: 'provence', montagne: 'mountain', desert: 'desert', metropole: 'city', foret: 'forest' };
 export const themeOf = (track: Track): Theme => themes[track.id] ?? 'coast';
 
 /** Nombre d'éléments pour 10 000 unités de piste. */
@@ -46,6 +48,9 @@ const COUNTS: Record<Theme, [PropKind, number][]> = {
   provence: [['house', 5], ['tree', 165], ['oak', 75], ['rock', 35], ['bush', 130]],
   mountain: [['house', 5], ['rock', 80], ['fir', 230], ['oak', 25], ['bush', 50]],
   industry: [['warehouse', 11], ['tank', 11], ['container', 55], ['oak', 75], ['pallet', 35], ['bush', 45]],
+  desert: [['butte', 9], ['tent', 7], ['camel', 9], ['palm', 60], ['cactus', 60], ['rock', 110], ['bush', 35]],
+  city: [['tower', 30], ['block', 34], ['oak', 50], ['palm', 45], ['bush', 60]],
+  forest: [['house', 5], ['oak', 330], ['fir', 90], ['rock', 45], ['bush', 110]],
 };
 /** Distance à la piste au-delà de laquelle le décor ne se verrait presque plus. */
 const REACH = 1250;
@@ -84,7 +89,7 @@ export function placeProps(track: Track): Prop[] {
       // Les parasols et les bateaux visent directement leur bande, sinon presque aucun n'y tomberait.
       const top = shore && (kind === 'boat' || kind === 'parasol') ? shore.beach : area.top;
       const p = { x: area.left + random() * (area.right - area.left), y: top + random() * (area.bottom - top) };
-      const straight = kind === 'warehouse' || kind === 'container' || kind === 'house';
+      const straight = kind === 'warehouse' || kind === 'container' || kind === 'house' || kind === 'tower' || kind === 'block';
       const angle = straight ? Math.floor(random() * 4) * (Math.PI / 2) : random() * Math.PI * 2;
       const variant = Math.floor(random() * 4);
       if (!fitsGround(kind, p.y, track)) continue;
@@ -223,6 +228,9 @@ const FIELDS: Record<Theme, [Field['kind'], count: number, length: number, depth
   provence: [['village', 1, 760, 520, 600, 1900], ['lavender', 8, 460, 290, 30, 380], ['vine', 3, 420, 270, 40, 500], ['wheat', 3, 380, 240, 40, 500]],
   mountain: [['village', 1, 760, 520, 500, 1900]],
   industry: [],
+  desert: [['village', 1, 760, 520, 500, 1900]],
+  city: [],
+  forest: [['village', 1, 760, 520, 500, 1900], ['wheat', 3, 380, 240, 40, 500]],
 };
 
 const fieldsOf = new WeakMap<Track, Field[]>();

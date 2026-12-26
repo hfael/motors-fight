@@ -37,15 +37,18 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(640, 215, `${save.money} crédits`, style).setOrigin(0.5);
 
     TRACKS.forEach((track, i) => {
-      const x = 440 + (i % 2) * 400;
-      const y = 310 + Math.floor(i / 2) * 110;
+      // Trois par ligne, la dernière ligne au milieu.
+      const row = Math.floor(i / 3);
+      const count = Math.min(3, TRACKS.length - row * 3);
+      const x = 640 + ((i % 3) - (count - 1) / 2) * 330;
+      const y = 300 + row * 104;
       textButton(this, x, y, track.name, () => this.scene.start('choose', { trackId: track.id }));
       const best = save.bestLaps[track.id];
       const detail = best ? `${track.laps} tours, meilleur tour ${formatTime(best)}` : `${track.laps} tours`;
       this.add.text(x, y + 46, detail, { ...style, fontSize: '18px' }).setOrigin(0.5);
     });
-    textButton(this, 520, 570, 'Garage', () => this.scene.start('garage'));
-    textButton(this, 750, 570, 'Jouer en duo', () => this.scene.start('duo'));
+    textButton(this, 520, 615, 'Garage', () => this.scene.start('garage'));
+    textButton(this, 750, 615, 'Jouer en duo', () => this.scene.start('duo'));
     this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause', { ...style, fontSize: '18px' }).setOrigin(0.5);
   }
 }
