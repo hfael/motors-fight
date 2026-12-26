@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { BEACH_Y, beside, CURB_LENGTH, grandstandSpot, placeCurbs, placeProps, SEA_Y, shapeAt, STAND_LENGTH, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
+import { BEACH_Y, beside, CURB_LENGTH, placeCurbs, placeProps, SEA_Y, shapeAt, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
 import { nearestOnTrack, RUNOFF, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
-import { merge, MODELS, part, TINTS } from './props';
+import { PLANTS, type PlantKind } from './foliage';
+import { merge, part } from './parts';
+import { MODELS, TINTS } from './props';
 import * as tex from './textures';
+import { addVenue } from './venue';
 
 const HORIZON = 0xcfe0ea;
 
@@ -60,9 +63,11 @@ interface Placed extends Point {
   color?: number;
 }
 
-function instances(scene: THREE.Scene, geometry: THREE.BufferGeometry, items: Placed[], shadow = true, roughness = 0.85): void {
+const solid = (roughness: number) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
+
+function instances(scene: THREE.Scene, geometry: THREE.BufferGeometry, items: Placed[], shadow = true, material = solid(0.85)): void {
   if (items.length === 0) return;
-  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true }), items.length);
+  const mesh = new THREE.InstancedMesh(geometry, material, items.length);
   const dummy = new THREE.Object3D();
   items.forEach((p, i) => {
     dummy.position.set(p.x, p.height ?? 0, p.y);
@@ -150,7 +155,7 @@ function addRoad(scene: THREE.Scene, track: Track): void {
 
 function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
   const block = () => part(new THREE.BoxGeometry(CURB_LENGTH + 1, 2.4, 17), 0xffffff, 0, 0.6);
-  instances(scene, block(), placeCurbs(track).map((c) => ({ ...c, color: c.red ? 0xc9302a : 0xf4f4f4 })), false, 0.6);
+  instances(scene, block(), placeCurbs(track).map((c) => ({ ...c, color: c.red ? 0xc9302a : 0xf4f4f4 })), false, solid(0.6));
 
   const rails: Placed[] = [];
   const spacing = 40;
@@ -169,40 +174,14 @@ function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
     part(new THREE.BoxGeometry(3, 15, 3), 0x7f878d, 0, 7.5),
     part(new THREE.BoxGeometry(52, 4, 2), 0xd3d8db, 0, 13),
     part(new THREE.BoxGeometry(52, 4, 2), 0xb7bec3, 0, 7),
-  ]), rails, true, 0.45);
+  ]), rails, true, solid(0.45));
 }
 
-function addGrandstand(scene: THREE.Scene, track: Track): void {
-  const spot = grandstandSpot(track);
-  const group = new THREE.Group();
-  group.position.set(spot.x, 0, spot.y);
-  group.rotation.y = -spot.angle;
-  const rows = 7;
-  const depth = 13;
-  const parts = Array.from({ length: rows }, (_, i) => part(new THREE.BoxGeometry(STAND_LENGTH, 10 + i * 9, depth), i % 2 ? 0xa9afb4 : 0xbfc5c9, 0, (10 + i * 9) / 2, 30 - i * depth));
-  parts.push(part(new THREE.BoxGeometry(STAND_LENGTH + 20, 4, 110), 0xe8ecef, 0, 124, -10, [1, 1, 1], [0.08, 0, 0]));
-  for (const x of [-0.5, -0.17, 0.17, 0.5]) parts.push(part(new THREE.BoxGeometry(6, 122, 6), 0x59626b, x * STAND_LENGTH, 61, -58));
-  const stand = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
-  stand.castShadow = stand.receiveShadow = true;
-  group.add(stand);
-
-  const palette = [0xd94f45, 0x3d7fc0, 0xf0c04a, 0xf3f3f3, 0x4a9a63, 0x2c2f36, 0xe58a3c];
-  const seats = Math.floor(STAND_LENGTH / 9);
-  const crowd = new THREE.InstancedMesh(
-    merge([part(new THREE.BoxGeometry(5, 8, 4), 0xffffff, 0, 4), part(new THREE.IcosahedronGeometry(2.4, 0), 0xf0cdb0, 0, 10.4)]),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
-    rows * seats,
-  );
-  const empty = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (let i = 0; i < rows * seats; i++) {
-    const row = i % rows;
-    const seat = Math.floor(i / rows);
-    const taken = (i * 7919) % 10 < 8;
-    crowd.setMatrixAt(i, taken ? new THREE.Matrix4().makeTranslation((seat - seats / 2 + 0.5) * 9, 10 + row * 9, 31 - row * depth) : empty);
-    crowd.setColorAt(i, new THREE.Color(palette[(i * 31 + row * 17) % palette.length]));
-  }
-  group.add(crowd);
-  scene.add(group);
+/** Arbres et buissons : le bois d'un côté, le feuillage découpé de l'autre. */
+function addPlants(scene: THREE.Scene, kind: PlantKind, items: Placed[]): void {
+  const { solid: wood, leaves, picture } = PLANTS[kind]();
+  if (wood) instances(scene, wood, items.map((p) => ({ ...p, color: 0xffffff })), true, solid(1));
+  instances(scene, leaves, items, true, new THREE.MeshStandardMaterial({ map: picture(), alphaTest: 0.4, vertexColors: true, roughness: 1 }));
 }
 
 /** Construit tout le circuit. Les voitures et la caméra viennent de RaceView. */
@@ -223,12 +202,16 @@ export function buildWorld(track: Track): THREE.Scene {
 
   addRoad(scene, track);
   addCurbsAndRails(scene, track);
-  addGrandstand(scene, track);
+  const { tarmac, lines } = addVenue(scene, track);
+  if (tarmac) flat(scene, tarmac, new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }), 4);
+  if (lines) flat(scene, lines, new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }), 4.5);
 
   const byKind = new Map<PropKind, Prop[]>();
   for (const p of placeProps(track)) byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p]);
   for (const [kind, props] of byKind) {
-    instances(scene, MODELS[kind](), props.map((p) => ({ ...p, color: TINTS[kind]?.[p.variant] })));
+    const items = props.map((p) => ({ ...p, color: TINTS[kind]?.[p.variant] }));
+    if (kind in PLANTS) addPlants(scene, kind as PlantKind, items);
+    else instances(scene, MODELS[kind as Exclude<PropKind, PlantKind>](), items);
   }
   return scene;
 }
