@@ -141,7 +141,7 @@ export class RaceScene extends Phaser.Scene {
       this.pauseMenu?.showSound(this.muted);
     });
     this.input.keyboard!.on('keydown-C', (event: KeyboardEvent) => {
-      if (!event.repeat) this.view.inside = this.inside = !this.inside;
+      if (!event.repeat) this.changeView();
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
     if (this.audio) this.audio.onPop = (size) => this.view.flame(0, size);
@@ -160,6 +160,12 @@ export class RaceScene extends Phaser.Scene {
     };
     this.input.keyboard!.on('keydown-ESC', pauseKey).on('keydown-P', pauseKey);
     textButton(this, 1216, 36, 'Pause', () => this.togglePause()).setFontSize(20).setPadding(16, 8).setScrollFactor(0).setDepth(12);
+    textButton(this, 1108, 36, 'Vue (C)', () => this.changeView()).setFontSize(20).setPadding(16, 8).setScrollFactor(0).setDepth(12);
+  }
+
+  /** Passe de derrière la voiture à la place du pilote, et inversement. */
+  private changeView(): void {
+    this.view.inside = this.inside = !this.inside;
   }
 
   private toggleSound(): boolean {
