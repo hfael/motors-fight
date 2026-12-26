@@ -28,6 +28,17 @@ describe('sauvegarde', () => {
     expect(loadSave(storage).money).toBe(500);
   });
 
+  it('ne plante pas si le navigateur bloque l’enregistrement', () => {
+    const blocked = {
+      getItem: () => { throw new Error('bloqué'); },
+      setItem: () => { throw new Error('bloqué'); },
+    } as unknown as Storage;
+    expect(loadSave(blocked)).toEqual(newSave());
+    expect(writeSave(newSave(), blocked)).toBe(false);
+    // Sans argument, localStorage n'existe pas dans Node : même situation.
+    expect(loadSave()).toEqual(newSave());
+  });
+
   it('repart de zéro si les données sont abîmées', () => {
     const storage = memoryStorage();
     storage.setItem('motors-fight.save', '{oups');
