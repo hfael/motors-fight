@@ -1,0 +1,215 @@
+import { Peer, type DataConnection } from 'peerjs';
+import { MAX_UPGRADE_LEVEL } from '../core/car';
+import type { CarSetup, CarState } from '../core/types';
+
+export type DuoCarState = CarState & { id: string; progress: number };
+
+export type DuoMessage =
+  | { type: 'hello'; setup: CarSetup }
+  | { type: 'start'; trackId: string }
+  | { type: 'state'; cars: DuoCarState[] }
+  | { type: 'finish'; timeMs: number };
+
+type Listener<T> = (value: T) => void;
+
+export interface DuoLink {
+  send(message: DuoMessage): void;
+  onMessage(handler: Listener<DuoMessage>): () => void;
+  onOpen(handler: () => void): () => void;
+  onClose(handler: () => void): () => void;
+  close(): void;
+}
+
+const TIMEOUT_MS = 15_000;
+const CLOSE_MESSAGE = '{"type":"disconnect"}';
+const PREFIX = 'motors-fight-duo-v1-';
+const CODE = /^[a-f0-9]{12}$/;
+const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
+const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const integerIn = (value: unknown, min: number, max: number): boolean =>
+  finite(value) && Number.isInteger(value) && value >= min && value <= max;
+const identifier = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(value);
+
+function validSetup(value: unknown): boolean {
+  if (!record(value) || !record(value.upgrades)) return false;
+  return integerIn(value.color, 0, 0xffffff) &&
+    (value.wheels === 'classic' || value.wheels === 'sport' || value.wheels === 'star') &&
+    (value.spoiler === 'none' || value.spoiler === 'small' || value.spoiler === 'large') &&
+    integerIn(value.upgrades.engine, 0, MAX_UPGRADE_LEVEL) &&
+    integerIn(value.upgrades.tires, 0, MAX_UPGRADE_LEVEL) &&
+    integerIn(value.upgrades.brakes, 0, MAX_UPGRADE_LEVEL);
+}
+
+function validCar(value: unknown): value is DuoCarState {
+  return record(value) && identifier(value.id) && finite(value.x) && finite(value.y) &&
+    finite(value.heading) && finite(value.vx) && finite(value.vy) && finite(value.progress);
+}
+
+function validMessage(value: unknown): value is DuoMessage {
+  if (!record(value)) return false;
+  switch (value.type) {
+    case 'hello': return validSetup(value.setup);
+    case 'start': return identifier(value.trackId);
+    case 'state':
+      return Array.isArray(value.cars) && value.cars.length >= 1 && value.cars.length <= 4 &&
+        value.cars.every(validCar) && new Set(value.cars.map(car => car.id)).size === value.cars.length;
+    case 'finish': return finite(value.timeMs) && value.timeMs >= 0;
+    default: return false;
+  }
+}
+
+function createLink(peer: Peer) {
+  let connection: DataConnection | undefined;
+  let status: 'waiting' | 'open' | 'closed' = 'waiting';
+  const openings = new Set<() => void>();
+  const closings = new Set<() => void>();
+  const messages = new Set<Listener<DuoMessage>>();
+  const buffered: DuoMessage[] = [];
+
+  function close(graceful = false): void {
+    if (status === 'closed') return;
+    status = 'closed';
+    if (graceful && connection?.open) {
+      connection.send(CLOSE_MESSAGE);
+      // Let the data channel deliver the notice before destroying the peer.
+      setTimeout(() => peer.destroy(), 300);
+    } else {
+      peer.destroy();
+    }
+    openings.clear();
+    messages.clear();
+    buffered.length = 0;
+    for (const handler of closings) handler();
+    closings.clear();
+  }
+
+  function attach(incoming: DataConnection): void {
+    if (status === 'closed' || connection || incoming.serialization !== 'raw') {
+      incoming.close();
+      return;
+    }
+    connection = incoming;
+    const handshake = setTimeout(close, TIMEOUT_MS);
+    closings.add(() => clearTimeout(handshake));
+    incoming.once('open', () => {
+      if (status !== 'waiting') return;
+      clearTimeout(handshake);
+      status = 'open';
+      for (const handler of openings) handler();
+      openings.clear();
+    });
+    incoming.once('close', close);
+    incoming.once('error', () => close());
+    incoming.on('data', (raw: unknown) => {
+      if (status !== 'open' || typeof raw !== 'string' || raw.length > 4096) return;
+      if (raw === CLOSE_MESSAGE) {
+        close();
+        return;
+      }
+      let data: unknown;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (!validMessage(data)) return;
+      if (!messages.size) {
+        if (buffered.length < 32) buffered.push(data);
+        return;
+      }
+      for (const handler of messages) handler(data);
+    });
+  }
+
+  peer.once('close', close);
+  peer.on('disconnected', () => {
+    if (status === 'waiting') close();
+  });
+
+  const link: DuoLink = {
+    send(message) {
+      if (status === 'open' && connection?.open) connection.send(JSON.stringify(message));
+    },
+    onMessage(handler) {
+      if (status === 'closed') return () => {};
+      messages.add(handler);
+      for (const message of buffered.splice(0)) handler(message);
+      return () => { messages.delete(handler); };
+    },
+    onOpen(handler) {
+      if (status === 'open') handler();
+      if (status === 'waiting') openings.add(handler);
+      return () => { openings.delete(handler); };
+    },
+    onClose(handler) {
+      if (status === 'closed') handler();
+      else closings.add(handler);
+      return () => { closings.delete(handler); };
+    },
+    close: () => close(true),
+  };
+  return { link, attach };
+}
+
+function connectionError(type: string): Error {
+  if (type === 'peer-unavailable') return new Error(UNKNOWN_CODE);
+  if (type === 'unavailable-id') return new Error('Ce code de partie est déjà utilisé. Réessayez.');
+  return new Error('Connexion au mode duo impossible. Vérifiez votre connexion et réessayez.');
+}
+
+export function hostDuo(): Promise<{ code: string; link: DuoLink }> {
+  return new Promise((resolve, reject) => {
+    const code = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+    const peer = new Peer(PREFIX + code);
+    const { link, attach } = createLink(peer);
+    const timer = setTimeout(() => fail(new Error(TIMEOUT)), TIMEOUT_MS);
+
+    function fail(error: Error): void {
+      clearTimeout(timer);
+      reject(error);
+      link.close();
+    }
+
+    link.onClose(() => fail(connectionError('closed')));
+    peer.on('error', error => fail(connectionError(error.type)));
+    peer.on('connection', attach);
+    peer.once('open', () => {
+      clearTimeout(timer);
+      resolve({ code, link });
+    });
+  });
+}
+
+export function joinDuo(code: string): Promise<DuoLink> {
+  const cleanCode = code.trim().toLowerCase();
+  if (!CODE.test(cleanCode)) return Promise.reject(new Error(UNKNOWN_CODE));
+
+  return new Promise((resolve, reject) => {
+    const peer = new Peer();
+    const { link, attach } = createLink(peer);
+    const timer = setTimeout(() => fail(new Error(TIMEOUT)), TIMEOUT_MS);
+
+    function fail(error: Error): void {
+      clearTimeout(timer);
+      reject(error);
+      link.close();
+    }
+
+    link.onClose(() => fail(connectionError('closed')));
+    peer.on('error', error => fail(connectionError(error.type)));
+    link.onOpen(() => {
+      clearTimeout(timer);
+      resolve(link);
+    });
+    peer.once('open', () => {
+      const connection = peer.connect(PREFIX + cleanCode, { serialization: 'raw', reliable: true });
+      if (connection) attach(connection);
+      else fail(connectionError('disconnected'));
+    });
+  });
+}
