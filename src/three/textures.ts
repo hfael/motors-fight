@@ -14,13 +14,25 @@ export function paint(w: number, h: number, painter: Painter): THREE.CanvasTextu
   return texture;
 }
 
-/** Image de public/textures. Elle apparaît dès qu'elle est chargée. */
-export function photo(name: 'sky' | 'grass' | 'asphalt' | 'rock'): THREE.Texture {
-  const texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
+type Photo = 'sky' | 'grass' | 'asphalt';
+const photos = new Map<Photo, THREE.Texture>();
+
+/** Image de public/textures, chargée une seule fois. Elle est noire tant qu'elle n'est pas arrivée. */
+export function photo(name: Photo): THREE.Texture {
+  let texture = photos.get(name);
+  if (!texture) {
+    texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    photos.set(name, texture);
+  }
   return texture;
+}
+
+/** À appeler à l'ouverture du jeu, pour que les images soient là au départ de la première course. */
+export function preloadPhotos(): void {
+  for (const name of ['sky', 'grass', 'asphalt'] as const) photo(name);
 }
 
 /** Grain aléatoire autour d'une couleur, pour l'herbe, le sable ou le bitume. */

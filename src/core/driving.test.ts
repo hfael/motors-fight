@@ -21,6 +21,18 @@ describe('stepCar', () => {
     expect(drive(still, { throttle: 0, brake: 0, steer: 1 }, 1).heading).toBe(0);
     expect(drive(still, { throttle: 1, brake: 0, steer: 1 }, 1).heading).toBeGreaterThan(0);
   });
+  it('tourne progressivement, et moins vite à grande vitesse', () => {
+    const right = { throttle: 1, brake: 0, steer: 1 };
+    const turnAfter = (car: CarState, seconds: number) => drive(car, right, seconds).heading;
+    const slow = { ...still, vx: 150 };
+    const fast = { ...still, vx: stats.maxSpeed };
+    expect(turnAfter(fast, 0.1)).toBeLessThan(0.06);
+    expect(turnAfter(fast, 0.5)).toBeLessThan(Math.PI / 6);
+    expect(turnAfter(slow, 0.5)).toBeGreaterThan(turnAfter(fast, 0.5));
+  });
+  it('met plusieurs secondes à atteindre sa vitesse maximale', () => {
+    expect(speed(drive(still, { throttle: 1, brake: 0, steer: 0 }, 3))).toBeLessThan(stats.maxSpeed);
+  });
   it('ralentit hors piste', () => {
     const fast = drive(still, { throttle: 1, brake: 0, steer: 0 }, 5);
     expect(speed(drive(fast, { throttle: 1, brake: 0, steer: 0 }, 3, false))).toBeLessThan(stats.maxSpeed * 0.6);

@@ -33,8 +33,8 @@ export function computeStats(setup: CarSetup): CarStats {
   const { engine, tires, brakes } = setup.upgrades;
   return {
     maxSpeed: 420 + engine * 40,
-    acceleration: 260 + engine * 35,
-    braking: 420 + brakes * 70,
+    acceleration: 190 + engine * 25,
+    braking: 330 + brakes * 60,
     grip: 0.7 + tires * 0.08,
   };
 }

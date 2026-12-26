@@ -46,6 +46,8 @@ export interface CarState {
   heading: number;
   vx: number;
   vy: number;
+  /** Vitesse de rotation en radians par seconde, 0 si absente. */
+  turn?: number;
 }
 
 export interface Point {

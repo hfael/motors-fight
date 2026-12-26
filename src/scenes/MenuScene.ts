@@ -27,7 +27,7 @@ export class MenuScene extends Phaser.Scene {
     TRACKS.forEach((track, i) => {
       const x = 440 + (i % 2) * 400;
       const y = 310 + Math.floor(i / 2) * 110;
-      textButton(this, x, y, track.name, () => this.scene.start('race', { trackId: track.id }));
+      textButton(this, x, y, track.name, () => this.scene.start('choose', { trackId: track.id }));
       const best = save.bestLaps[track.id];
       const detail = best ? `${track.laps} tours, meilleur tour ${formatTime(best)}` : `${track.laps} tours`;
       this.add.text(x, y + 46, detail, { ...style, fontSize: '18px' }).setOrigin(0.5);

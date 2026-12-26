@@ -1,12 +1,21 @@
 import type { CarState, CarStats, DriveInput } from './types';
 
-const TURN_RATE = 2.8;
+/** Rotation maximale à basse vitesse, en radians par seconde. */
+const TURN_RATE = 2;
+/** La voiture met un temps à pivoter, et un peu moins à se redresser. */
+const TURN_IN = 4.5;
+const TURN_OUT = 8;
+/** Part de l'accélération perdue à vitesse maximale. */
+const TOP_END_LOSS = 0.85;
 const DRAG = 0.35;
 const REVERSE_RATIO = 0.3;
 const OFFROAD_SPEED_RATIO = 0.4;
 const OFFROAD_DRAG = 6;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/** Accélération latérale que les pneus supportent. Elle limite la vitesse dans les virages. */
+export const cornering = (stats: CarStats): number => stats.grip * 800;
 
 /** Avance une voiture de dt secondes. Ne modifie pas l'état reçu. */
 export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoad: boolean, dt: number): CarState {
@@ -15,7 +24,8 @@ export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoa
   let forward = car.vx * cos + car.vy * sin;
   let side = -car.vx * sin + car.vy * cos;
 
-  forward += input.throttle * stats.acceleration * dt;
+  const pull = 1 - TOP_END_LOSS * clamp(forward / stats.maxSpeed, 0, 1) ** 2;
+  forward += input.throttle * stats.acceleration * pull * dt;
   if (input.brake > 0) {
     // Le frein arrête la voiture, puis enclenche une marche arrière lente.
     const force = forward > 0 ? stats.braking : stats.acceleration * 0.6;
@@ -34,12 +44,19 @@ export function stepCar(car: CarState, stats: CarStats, input: DriveInput, onRoa
 
   const vx = forward * cos - side * sin;
   const vy = forward * sin + side * cos;
-  const turnRatio = clamp(forward / 140, -1, 1);
+  // Plus on va vite, moins on peut tourner : les pneus ne tiennent qu'une certaine force.
+  const hold = cornering(stats) * (onRoad ? 1 : 0.5);
+  const rate = Math.min(TURN_RATE, hold / Math.max(1, Math.abs(forward))) * clamp(forward / 140, -1, 1);
+  const wanted = clamp(input.steer, -1, 1) * rate;
+  const before = car.turn ?? 0;
+  const response = Math.abs(wanted) > Math.abs(before) ? TURN_IN : TURN_OUT;
+  const turn = before + (wanted - before) * (1 - Math.exp(-response * dt));
   return {
     x: car.x + vx * dt,
     y: car.y + vy * dt,
-    heading: car.heading + clamp(input.steer, -1, 1) * TURN_RATE * turnRatio * dt,
+    heading: car.heading + turn * dt,
     vx,
     vy,
+    turn,
   };
 }
