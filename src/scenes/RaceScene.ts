@@ -9,7 +9,7 @@ import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
 import { keepInside, nearestOnTrack, pointAlong, TRACKS } from '../core/track';
 import { duoSession, type DuoSession } from '../net/session';
-import type { DuoMessage } from '../net/duo';
+import type { DuoMessage, DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
 import { RaceView } from '../three/raceView';
 import { hideStage } from '../three/stage';
@@ -50,6 +50,8 @@ export class RaceScene extends Phaser.Scene {
   private clockMs = 0;
   private accumulator = 0;
   private over = false;
+  private reportedFinish = false;
+  private officialPosition: number | null = null;
   private duo: DuoSession | null = null;
   private stepCount = 0;
   private notice = '';
@@ -72,6 +74,8 @@ export class RaceScene extends Phaser.Scene {
     this.clockMs = -COUNTDOWN_MS;
     this.accumulator = 0;
     this.over = false;
+    this.reportedFinish = false;
+    this.officialPosition = null;
     this.stepCount = 0;
     this.notice = '';
     this.duo = data.duo ? duoSession() : null;
@@ -108,7 +112,7 @@ export class RaceScene extends Phaser.Scene {
     }
     this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1));
     this.updateHud();
-    if (!this.over) {
+    if (this.racers[0].progress.finishMs === null) {
       const { state, stats } = this.racers[0];
       this.audio?.setEngine(Math.hypot(state.vx, state.vy) / stats.maxSpeed, this.playerInput().throttle);
     }
@@ -143,8 +147,8 @@ export class RaceScene extends Phaser.Scene {
       if (i === 0) this.audio?.hit(impact / 300);
       r.progress = advance(r.progress, nearestOnTrack(this.track, r.state).progress, this.clockMs, this.track.laps);
     }
-    if (this.duo && this.stepCount++ % SEND_EVERY === 0) this.sendCars(this.duo);
-    if (!this.over && this.racers[0].progress.finishMs !== null) this.finish();
+    if (this.duo?.open && this.stepCount++ % SEND_EVERY === 0) this.sendCars(this.duo);
+    this.checkFinish();
   }
 
   private playerInput(): DriveInput {
@@ -238,8 +242,16 @@ export class RaceScene extends Phaser.Scene {
 
   private receive(message: DuoMessage): void {
     if (message.type === 'finish') {
-      const friend = this.racers.find((r) => r.control === 'remote' && (r.id === 'host' || r.id === 'guest'));
-      if (friend) friend.progress = { ...friend.progress, finishMs: message.timeMs };
+      const guest = this.racers.find((r) => r.id === 'guest');
+      if (guest?.progress.finishMs === null) {
+        guest.progress = { ...guest.progress, finishMs: Math.max(0, this.clockMs) };
+      }
+    }
+    if (message.type === 'ranking' && this.reportedFinish) {
+      const { standings } = message;
+      if (standings.length === this.racers.length && this.racers.every(r => standings.some(entry => entry.id === r.id))) {
+        this.finish(standings);
+      }
     }
     if (message.type !== 'state') return;
     for (const { id, progress: total, ...state } of message.cars) {
@@ -252,7 +264,7 @@ export class RaceScene extends Phaser.Scene {
         total,
         last: ((total % 1) + 1) % 1,
         laps: Math.max(p.laps, Math.floor(total)),
-        finishMs: p.finishMs ?? (total >= this.track.laps ? this.clockMs : null),
+        finishMs: p.finishMs ?? (!this.duo?.host && total >= this.track.laps ? Math.max(0, this.clockMs) : null),
       };
     }
   }
@@ -307,7 +319,7 @@ export class RaceScene extends Phaser.Scene {
 
   private updateHud(): void {
     const { progress, state } = this.racers[0];
-    const position = ranking(this.racers.map((r) => r.progress)).indexOf(0) + 1;
+    const position = this.officialPosition ?? ranking(this.racers.map((r) => r.progress)).indexOf(0) + 1;
     const lap = Math.min(progress.laps + 1, this.track.laps);
     const time = progress.finishMs ?? Math.max(0, this.clockMs);
     this.hud.setText([
@@ -319,7 +331,8 @@ export class RaceScene extends Phaser.Scene {
     if (this.clockMs < 0) this.message.setText(String(Math.ceil(-this.clockMs / 1000)));
     else this.message.setText(this.clockMs < 800 ? 'Partez !' : '');
     const offCourse = progress.offCourse && !this.over;
-    this.warning.setText(offCourse ? 'Raccourci : revenez là où vous avez quitté la piste' : this.notice);
+    const waiting = !this.over && progress.finishMs !== null ? 'Arrivée enregistrée, classement en attente…' : '';
+    this.warning.setText(waiting || (offCourse ? 'Raccourci : revenez là où vous avez quitté la piste' : this.notice));
 
     this.dots.clear();
     for (const r of [...this.racers].reverse()) {
@@ -328,19 +341,47 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private finish(): void {
+  private checkFinish(): void {
+    const { finishMs } = this.racers[0].progress;
+    if (this.over || finishMs === null) return;
+    if (!this.duo?.open) {
+      this.finish();
+      return;
+    }
+    if (!this.reportedFinish) {
+      this.reportedFinish = true;
+      this.audio?.stop();
+      if (!this.duo.host) this.duo.link.send({ type: 'finish', timeMs: finishMs });
+    }
+    if (!this.duo.host) return;
+    if (this.racers.some(r => r.progress.finishMs === null)) return;
+    const standings = ranking(this.racers.map(r => r.progress)).map(i => {
+      const { id, progress } = this.racers[i];
+      return { id, timeMs: progress.finishMs! };
+    });
+    this.duo.link.send({ type: 'ranking', standings });
+    this.finish(standings);
+  }
+
+  private finish(standings?: DuoStanding[]): void {
+    if (this.over) return;
     this.over = true;
     this.audio?.stop();
-    const { progress } = this.racers[0];
-    const order = ranking(this.racers.map((r) => r.progress));
+    const { id, progress } = this.racers[0];
+    const order = standings
+      ? standings.map(entry => this.racers.findIndex(r => r.id === entry.id))
+      : ranking(this.racers.map(r => r.progress));
     const position = order.indexOf(0) + 1;
+    this.officialPosition = position;
+    standings?.forEach((entry, rank) => {
+      this.racers[order[rank]].progress.finishMs = entry.timeMs;
+    });
     const result: RaceResult = {
       position,
-      totalMs: progress.finishMs!,
+      totalMs: standings?.find(entry => entry.id === id)?.timeMs ?? progress.finishMs!,
       bestLapMs: progress.bestLapMs!,
       reward: raceReward(position),
     };
-    this.duo?.link.send({ type: 'finish', timeMs: result.totalMs });
     this.audio?.finish(position === 1);
     const oldBest = this.save.bestLaps[this.track.id];
     const record = oldBest === undefined || result.bestLapMs < oldBest;
@@ -359,7 +400,11 @@ export class RaceScene extends Phaser.Scene {
       `Gains : ${result.reward} crédits`,
       ...gained.map((r) => `Débloqué au garage : ${r.label}`),
       '',
-      ...order.map((i, rank) => `${rank + 1}. ${this.racers[i].name}`),
+      ...order.map((i, rank) => {
+        const racer = this.racers[i];
+        const time = standings ? ` · ${formatTime(standings[rank].timeMs)}` : '';
+        return `${rank + 1}. ${racer.name}${time}`;
+      }),
     ];
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
     this.add.text(640, panel.y - 225, title, { ...style, fontSize: '42px', fontStyle: 'bold' }).setOrigin(0.5).setScrollFactor(0).setDepth(21);
