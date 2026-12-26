@@ -52,7 +52,9 @@ export class GarageScene extends Phaser.Scene {
     this.save = loadSave();
     this.preview = null;
     this.view = new GarageView();
+    this.events.once('back', () => this.scene.start(this.back));
     this.events.once('shutdown', () => {
+      this.events.off('back');
       this.view.dispose();
       hideStage();
     });

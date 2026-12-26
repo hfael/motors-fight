@@ -6,6 +6,7 @@ import { hostDuo, joinDuo } from '../net/duo';
 import { duoSession, openSession, type DuoSession } from '../net/session';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
+import { APP } from '../ui/app';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
@@ -20,7 +21,11 @@ export class DuoScene extends Phaser.Scene {
   }
 
   create(data: { code?: string }): void {
-    this.events.once('shutdown', () => this.closeView());
+    this.events.once('back', () => this.leave());
+    this.events.once('shutdown', () => {
+      this.events.off('back');
+      this.closeView();
+    });
     const session = duoSession();
     if (session && !data.code) this.enter(session);
     else if (data.code) void this.join(data.code);
@@ -47,9 +52,10 @@ export class DuoScene extends Phaser.Scene {
       const url = `${location.origin}${location.pathname}?duo=${code}`;
       this.show('Envoyez ce lien à votre ami, et gardez cette page ouverte.');
       this.add.text(640, 330, url, { fontFamily: 'monospace', fontSize: '22px', color: '#ffd166' }).setOrigin(0.5);
-      const send = TOUCH && 'share' in navigator;
+      const send = APP !== null || (TOUCH && 'share' in navigator);
       const copy = textButton(this, 640, 410, send ? 'Envoyer le lien' : 'Copier le lien', () => {
         // Le partage du téléphone. L'annuler n'est pas une erreur.
+        if (APP) return APP.share(url);
         if (send) return void navigator.share({ title: 'Motors Fight', url }).catch(() => {});
         navigator.clipboard.writeText(url).then(
           () => copy.setText('Lien copié'),
@@ -122,10 +128,12 @@ export class DuoScene extends Phaser.Scene {
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
     this.add.text(640, 130, 'Jouer en duo', { ...style, fontSize: '64px', fontStyle: 'bold' }).setOrigin(0.5);
     this.add.text(640, 235, message, { ...style, fontSize: '26px', color: '#c5ccd6' }).setOrigin(0.5);
-    textButton(this, 480, 620, 'Menu', () => {
-      duoSession()?.close();
-      this.scene.start('menu');
-    });
+    textButton(this, 480, 620, 'Menu', () => this.leave());
+  }
+
+  private leave(): void {
+    duoSession()?.close();
+    this.scene.start('menu');
   }
 
   /** Rend une fonction qui dit si l'écran est resté ouvert depuis l'appel. */

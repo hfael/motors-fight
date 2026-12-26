@@ -1,9 +1,14 @@
-/** Voix française du navigateur. Sans voix française, `say` renvoie faux et seuls les sous-titres restent. */
+import { APP } from './app';
+
+/** Voix française du navigateur, ou du téléphone dans l'application. Sans voix française, `say` renvoie faux et seuls les sous-titres restent. */
 export class Voice {
   private readonly speech = typeof speechSynthesis === 'undefined' ? null : speechSynthesis;
   private voice: SpeechSynthesisVoice | null = null;
   /** Gardée en mémoire : sinon certains navigateurs oublient de prévenir de la fin. */
   private current: SpeechSynthesisUtterance | null = null;
+  /** Dans l'application : phrase en cours, et nombre de phrases déjà dites. */
+  private phrase: number | null = null;
+  private phrases = 0;
   private readonly choose = () => {
     // Les voix « naturelles » sonnent bien mieux que les anciennes.
     const score = ({ name, lang }: SpeechSynthesisVoice) => (/natural|premium|enhanced|amélior/i.test(name) ? 4 : /google/i.test(name) ? 2 : 0) + (/fr.FR/i.test(lang) ? 1 : 0);
@@ -19,6 +24,7 @@ export class Voice {
   }
 
   say(text: string, urgent: boolean): boolean {
+    if (APP) return this.sayInApp(APP, text, urgent);
     if (!this.speech || !this.voice) return false;
     if (this.current && !urgent) return true;
     this.stop();
@@ -41,7 +47,27 @@ export class Voice {
     return true;
   }
 
+  private sayInApp(app: NonNullable<typeof APP>, text: string, urgent: boolean): boolean {
+    if (this.phrase !== null && !urgent) return true;
+    this.stop();
+    const id = ++this.phrases;
+    window.motorsVoice = (which, talking) => {
+      if (which !== this.phrase) return;
+      if (!talking) this.phrase = null;
+      this.onTalk(talking);
+    };
+    this.phrase = id;
+    const spoken = app.say(id, text, urgent ? 1.25 : 1.12, urgent ? 1.25 : 1.05);
+    if (!spoken) this.phrase = null;
+    return spoken;
+  }
+
   stop(): void {
+    if (this.phrase !== null) {
+      this.phrase = null;
+      APP?.hush();
+      this.onTalk(false);
+    }
     if (!this.current) return;
     this.current = null;
     this.speech?.cancel();

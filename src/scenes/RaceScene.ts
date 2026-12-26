@@ -175,6 +175,7 @@ export class RaceScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
       this.game.events.off('hidden', hidden);
+      this.events.off('back');
       this.scale.off('resize', this.placeMeter, this);
       this.touch?.dispose();
       this.voice.dispose();
@@ -182,6 +183,9 @@ export class RaceScene extends Phaser.Scene {
       this.view.dispose();
       hideStage();
     });
+    // Bouton retour d'Android.
+    const back = () => (this.over ? this.quit() : this.togglePause());
+    this.events.on('back', back);
     const pauseKey = (event: KeyboardEvent) => {
       if (event.repeat) return;
       if (this.over) {

@@ -1,0 +1,67 @@
+name: Application Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, application-android]
+    paths: ['android/**', 'src/**', 'public/**', 'index.html', 'package-lock.json', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      # Garde la même clé d'essai : une nouvelle version s'installe par-dessus l'ancienne.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # L'APK s'installe pour essayer. L'AAB est le fichier du Play Store, à signer avec la clé d'envoi.
+      - run: gradle assembleDebug bundleRelease lintDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motors-fight-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/reports/lint-results-debug.txt
+
+      - name: Ouvre l'accès à la virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Essaie l'application sur un téléphone simulé
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash android/essai.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essai
+          path: essai/

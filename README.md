@@ -15,4 +15,10 @@ npm run build    # vérification des types et version finale
 - `src/scenes` : écrans (menu, garage, course).
 - `src/ui` : éléments d'interface réutilisables.
 
+## Téléphone
+
+Le même lien se joue sur téléphone : `src/ui/touch.ts` ajoute le volant et les pédales, `src/three/quality.ts` allège l'image.
+
+`android/` contient l'application pour le Play Store : le jeu compilé, dans une vue web plein écran qui marche sans connexion. GitHub la compile et l'essaie sur un téléphone simulé (workflow « Application Android »).
+
 Une branche par tâche, puis une pull request vers `main`.
