@@ -9,6 +9,7 @@ import { GameSound } from '../core/sound';
 import { nearestOnTrack, pointAlong, TRACKS } from '../core/track';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
 import { createCarView } from '../ui/carView';
+import { drawLandscape, drawRoadMarkings } from '../ui/sceneryView';
 import { textButton } from '../ui/textButton';
 
 interface Racer {
@@ -59,9 +60,10 @@ export class RaceScene extends Phaser.Scene {
     this.accumulator = 0;
     this.over = false;
 
-    this.cameras.main.setBackgroundColor('#4d7c4a');
+    drawLandscape(this, this.track);
     this.drawTrack();
     this.createRacers();
+    drawRoadMarkings(this, this.track, this.racers.map((r) => r.state));
     this.createHud();
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
     this.input.keyboard!.on('keydown-M', (event: KeyboardEvent) => {
@@ -182,7 +184,7 @@ export class RaceScene extends Phaser.Scene {
 
   private drawTrack(): void {
     const { centerline: line, roadWidth } = this.track;
-    const g = this.add.graphics().setDepth(-1);
+    const g = this.add.graphics().setDepth(-1.5);
     const stroke = (width: number, color: number) => {
       g.lineStyle(width, color).strokePoints(line, true, true);
       g.fillStyle(color);
