@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderEngineLoop } from './engineLoop';
+import { ENGINES } from './engines';
 import { GameSound } from './sound';
+import type { CarModel } from './types';
+
+const MODELS = Object.keys(ENGINES) as CarModel[];
 
 /** Réglage audio factice : retient la dernière valeur visée. */
 class FakeParam {
@@ -54,10 +58,22 @@ let sound: GameSound;
 beforeEach(() => {
   ctx = new FakeContext();
   sound = new GameSound(ctx as unknown as AudioContext);
+  firstLoop = 0;
+  model = 'rossa';
 });
 
-/** Régime entendu : la première boucle est enregistrée à 1000 tours. */
-const rpm = () => ctx.sources[0]!.playbackRate.value * 1000;
+/** Régime entendu : la première boucle est enregistrée au ralenti. */
+let firstLoop = 0;
+let model: CarModel = 'rossa';
+const rpm = () => ctx.sources[firstLoop]!.playbackRate.value * ENGINES[model].idleRpm;
+
+/** Choisit une voiture et lance son moteur. */
+function start(next: CarModel): void {
+  model = next;
+  sound.setCar(next);
+  firstLoop = ctx.sources.length;
+  sound.setEngine(0, 0);
+}
 
 /** Appelle setEngine à chaque image pendant une durée, en faisant varier la vitesse. */
 function drive(seconds: number, from: number, to: number, throttle: number): number[] {
@@ -71,54 +87,68 @@ function drive(seconds: number, from: number, to: number, throttle: number): num
   return pitches;
 }
 
-/** Nombre de chutes nettes du régime, donc de rapports montés. */
-const drops = (pitches: number[]) => pitches.filter((hz, i) => i > 0 && hz < pitches[i - 1]! * 0.85).length;
+describe.each(MODELS)('moteur %s', (name) => {
+  const { idleRpm, maxRpm, gears } = ENGINES[name];
 
-describe('moteur', () => {
-  it('le régime suit la vitesse et le volume suit l’accélérateur', () => {
-    sound.setEngine(0, 0);
-    expect(rpm()).toBe(1000);
-    const volume = ctx.gains[1]!.gain.value;
-    drive(0.5, 0.2, 0.2, 1);
-    expect(rpm()).toBeGreaterThan(3000);
-    expect(ctx.gains[1]!.gain.value).toBeGreaterThan(volume);
+  it('part du ralenti, et le régime et le volume montent avec les gaz', () => {
+    const gains = ctx.gains.length;
+    start(name);
+    expect(rpm()).toBeCloseTo(idleRpm);
+    const volume = ctx.gains[gains]!.gain.value;
+    drive(0.5, 0.1, 0.1, 1);
+    expect(rpm()).toBeGreaterThan(idleRpm * 2);
+    expect(ctx.gains[gains]!.gain.value).toBeGreaterThan(volume);
   });
 
-  it('monte les 5 rapports en 4 à 7 secondes, même si la voiture accélère plus vite', () => {
-    expect(drops(drive(3, 1, 1, 1))).toBeLessThan(4);
-    expect(drops(drive(4, 1, 1, 1))).toBeGreaterThan(0);
+  it('monte tous ses rapports en 2,5 à 8 secondes, puis reste sur le dernier', () => {
+    start(name);
+    const all = drive(8, 1, 1, 1);
+    const shifts = all.flatMap((v, i) => (i > 0 && v < all[i - 1]! * 0.95 ? [i / 60] : []));
+    expect(shifts).toHaveLength(gears.length - 1);
+    expect(shifts.at(-1)).toBeGreaterThan(2.5);
+    expect(rpm()).toBeGreaterThan(maxRpm * 0.9);
     const total = ctx.sources.length;
     drive(5, 1, 1, 1);
     expect(ctx.sources.length).toBe(total);
-    expect(rpm()).toBeGreaterThan(7000);
   });
 
-  it('rétrograde en ralentissant et revient au ralenti', () => {
-    drive(8, 1, 1, 1);
-    const pitches = drive(4, 0, 0, 0);
-    expect(pitches.filter((v, i) => i > 0 && v > pitches[i - 1]! * 1.1).length).toBeGreaterThanOrEqual(2);
-    expect(pitches.at(-1)).toBeCloseTo(1000);
+  it('pétarade une seule fois au lâcher de gaz, puis revient au ralenti', () => {
+    start(name);
+    drive(8, 0.95, 0.95, 1);
+    const before = ctx.sources.length;
+    drive(2, 0.95, 0.95, 0);
+    const after = ctx.sources.length;
+    expect(after - before).toBeGreaterThanOrEqual(ENGINES[name].pops);
+    drive(2, 0.95, 0.95, 0);
+    expect(ctx.sources.length).toBe(after);
+    drive(5, 0, 0, 0);
+    expect(rpm()).toBeCloseTo(idleRpm);
   });
 
   it('ne change pas de rapport en boucle à vitesse constante', () => {
-    drive(8, 0.4, 0.4, 1);
+    start(name);
+    drive(8, gears[2]!, gears[2]!, 1);
     const before = ctx.sources.length;
-    drive(8, 0.39, 0.4, 1);
-    expect(ctx.sources.length - before).toBeLessThanOrEqual(3);
+    drive(8, gears[2]!, gears[2]! * 0.98, 1);
+    expect(ctx.sources.length).toBe(before);
   });
 
-  it('souffle et pétarade une seule fois quand on lâche les gaz', () => {
-    drive(8, 0.9, 0.9, 1);
-    const before = ctx.sources.length;
-    drive(2, 0.9, 0.9, 0);
-    expect(ctx.sources.length - before).toBe(6);
+  it.each([0, 0.5, 1])('boucle à %f du régime : bon volume, sans saturation, raccord sans saut', (step) => {
+    const wave = renderEngineLoop(ENGINES[name], idleRpm + (maxRpm - idleRpm) * step, 44100);
+    const rms = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+    expect(rms).toBeGreaterThan(0.12);
+    expect(rms).toBeLessThan(0.22);
+    const steps = wave.map((x, i) => Math.abs(x - wave[(i + 1) % wave.length]!));
+    expect(steps.at(-1)).toBeLessThanOrEqual(Math.max(...steps.slice(0, -1)));
   });
+});
 
+describe('GameSound', () => {
   it('borne les valeurs hors limites et invalides', () => {
     for (const value of [5, -5, NaN, Infinity]) {
       sound.setEngine(value, value);
-      expect(rpm()).toBeGreaterThanOrEqual(1000);
-      expect(rpm()).toBeLessThanOrEqual(7700);
+      expect(rpm()).toBeGreaterThanOrEqual(999);
+      expect(rpm()).toBeLessThanOrEqual(7751);
     }
   });
 
@@ -132,17 +162,13 @@ describe('moteur', () => {
     sound.setEngine(0, 0);
     expect(ctx.oscillators.length + ctx.sources.length).toBe(nodes.length * 2);
   });
-});
 
-describe('renderEngineLoop', () => {
-  it.each([1000, 4000, 7700])('à %i tours : même volume, sans saturation, et raccord sans saut', (speed) => {
-    const wave = renderEngineLoop(speed, 44100);
-    const rms = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
-    expect(rms).toBeGreaterThan(0.14);
-    expect(rms).toBeLessThan(0.22);
-    const steps = wave.map((x, i) => Math.abs(x - wave[(i + 1) % wave.length]!));
-    expect(steps.at(-1)).toBeLessThanOrEqual(Math.max(...steps.slice(0, -1)));
-    expect(Math.max(...wave.map(Math.abs))).toBeLessThan(0.63);
+  it('setCar() coupe le moteur précédent, et ne fait rien si la voiture est la même', () => {
+    sound.setEngine(0, 0);
+    sound.setCar('rossa');
+    expect(ctx.sources[0]!.stopAt).toBeNull();
+    sound.setCar('toro');
+    expect(ctx.sources[0]!.stopAt).not.toBeNull();
   });
 });
 

@@ -90,6 +90,7 @@ export class RaceScene extends Phaser.Scene {
       this.audio?.setMuted(this.muted);
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
+    this.audio?.setCar(this.save.setup.model);
     this.events.once('shutdown', () => {
       if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
       this.audio?.stop();
