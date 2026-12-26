@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
 import { createCar } from './cars';
+import { Flames } from './flames';
 import { disposeScene, environment, openAir, renderStage } from './stage';
 import { buildWorld } from './world';
 
@@ -16,6 +17,7 @@ interface CarView {
   front: THREE.Object3D[];
   heading: number;
   steer: number;
+  flames: Flames;
 }
 
 export function addLights(scene: THREE.Scene, shadowRange: number): THREE.DirectionalLight {
@@ -60,8 +62,10 @@ export class RaceView {
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
       const front = [find('fl'), find('fr')].filter((w) => w !== undefined);
       const wheels = [...front, find('rl'), find('rr')].filter((w) => w !== undefined);
+      const flames = new Flames(group.userData.exhausts as THREE.Vector3[]);
+      group.add(flames.mesh);
       this.scene.add(group);
-      return { group, wheels, front, heading: 0, steer: 0 };
+      return { group, wheels, front, heading: 0, steer: 0, flames };
     });
   }
 
@@ -74,11 +78,17 @@ export class RaceView {
       const rate = dt > 0 ? turn(view.heading, state.heading) / dt : 0;
       view.heading = state.heading;
       view.steer += (Math.max(-0.5, Math.min(0.5, rate * 0.25)) - view.steer) * Math.min(1, dt * 12);
+      view.flames.update(dt);
       for (const w of view.wheels) w.rotation.z -= (speed * dt) / WHEEL_RADIUS;
       for (const w of view.front) w.rotation.y = -view.steer;
     });
     this.follow(states[0], dt);
     renderStage(this.scene, this.camera);
+  }
+
+  /** Retour d'échappement de la voiture i, de 0 (petit) à 1 (gros). */
+  flame(i: number, size: number): void {
+    this.cars[i].flames.fire(size);
   }
 
   /** Pose la voiture sur le sol, inclinée selon la pente et le dévers. */

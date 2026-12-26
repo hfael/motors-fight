@@ -255,6 +255,12 @@ export function createCar(setup: CarSetup, detail = 1): THREE.Group {
     if (list.length > 0) car.add(new THREE.Mesh(merge(list), m[name]));
   }
 
+  // Sorties d'échappement, pour les flammes.
+  car.userData.exhausts = plan.details.exhausts.flatMap(({ at: [z, y] }) => {
+    const { x } = body.facePoint(-1, z, y, false);
+    return (z === 0 ? [0] : [z, -z]).map((side) => new THREE.Vector3(x - 0.2, y, side));
+  });
+
   const calipers: THREE.BufferGeometry[] = [];
   const [front, rear] = plan.axles;
   for (const [name, x, side, width] of [['wheel-fl', front, -1, 3.2], ['wheel-fr', front, 1, 3.2], ['wheel-rl', rear, -1, 4], ['wheel-rr', rear, 1, 4]] as const) {

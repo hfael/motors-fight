@@ -5,8 +5,10 @@ import { GarageScene } from './scenes/GarageScene';
 import { MenuScene } from './scenes/MenuScene';
 import { RaceScene } from './scenes/RaceScene';
 import { preloadPhotos } from './three/textures';
+import { reloadIfStale } from './ui/freshVersion';
 import { gameSize, SharpPlugin } from './ui/sharp';
 
+void reloadIfStale();
 preloadPhotos();
 
 const game = new Phaser.Game({

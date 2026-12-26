@@ -32,9 +32,10 @@ export function completeSetup(setup: Partial<CarSetup>): CarSetup {
 export function computeStats(setup: CarSetup): CarStats {
   const { engine, tires, brakes } = setup.upgrades;
   return {
-    maxSpeed: 420 + engine * 40,
-    acceleration: 190 + engine * 25,
-    braking: 330 + brakes * 60,
+    // 270 km/h d'origine (une unité par seconde vaut 0,45 km/h). La tenue en virage n'en dépend pas : il faut freiner.
+    maxSpeed: 600 + engine * 45,
+    acceleration: 230 + engine * 28,
+    braking: 350 + brakes * 60,
     grip: 0.7 + tires * 0.08,
   };
 }

@@ -139,7 +139,7 @@ function needle(scene: Phaser.Scene, name: string, dial: Dial, x: number, y: num
 function rossa(scene: Phaser.Scene): Refresh {
   const [width, height] = [352, 240];
   const [x, y] = [LEFT, BOTTOM - height];
-  const speed: Dial = { x: 120, y: 120, r: 118, max: 280 };
+  const speed: Dial = { x: 120, y: 120, r: 118, max: 360 };
   const revs: Dial = { x: 292, y: 60, r: 58, max: 10000 };
   const amber = '#ffb52e';
   const gate = { x: 252, y: 132, width: 86, height: 100 };
