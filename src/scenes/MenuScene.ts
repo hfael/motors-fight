@@ -9,6 +9,12 @@ export class MenuScene extends Phaser.Scene {
     super('menu');
   }
 
+  preload(): void {
+    if (!this.textures.exists('menu-background')) {
+      this.load.image('menu-background', `${import.meta.env.BASE_URL}textures/menu.jpg`);
+    }
+  }
+
   create(): void {
     // Lien d'invitation reçu d'un ami. On le retire de l'adresse pour ne pas le rejouer.
     const code = new URLSearchParams(location.search).get('duo');
@@ -17,8 +23,12 @@ export class MenuScene extends Phaser.Scene {
       this.scene.start('duo', { code });
       return;
     }
+    if (this.textures.exists('menu-background')) {
+      this.add.image(640, 360, 'menu-background').setDisplaySize(1280, 720);
+      this.add.rectangle(640, 360, 1280, 720, 0x10151c, 0.62);
+    }
     const save = loadSave();
-    const style = { fontFamily: 'sans-serif', color: '#aeb6c2', fontSize: '22px' };
+    const style = { fontFamily: 'sans-serif', color: '#e4e9ef', fontSize: '22px' };
     this.add
       .text(640, 130, 'Motors Fight', { ...style, fontSize: '84px', fontStyle: 'bold', color: '#ffffff' })
       .setOrigin(0.5);
