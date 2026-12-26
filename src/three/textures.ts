@@ -14,29 +14,25 @@ export function paint(w: number, h: number, painter: Painter): THREE.CanvasTextu
   return texture;
 }
 
+/** Image de public/textures. Elle apparaît dès qu'elle est chargée. */
+export function photo(name: 'sky' | 'grass' | 'asphalt' | 'rock'): THREE.Texture {
+  const texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
 /** Grain aléatoire autour d'une couleur, pour l'herbe, le sable ou le bitume. */
 function grain(c: CanvasRenderingContext2D, w: number, h: number, base: string, dark: string, light: string, count: number): void {
   c.fillStyle = base;
   c.fillRect(0, 0, w, h);
   for (let i = 0; i < count; i++) {
     c.fillStyle = i % 2 ? dark : light;
-    const s = 1 + Math.random() * (w > 512 ? 1 : 2.5);
+    const s = 1 + Math.random() * 2.5;
     c.fillRect(Math.random() * w, Math.random() * h, s, s);
   }
 }
-
-export const grass = () => paint(512, 512, (c, w, h) => {
-  grain(c, w, h, '#7d8f4c', 'rgba(60,82,36,.45)', 'rgba(178,170,98,.4)', 9000);
-  // Plaques d'herbe sèche.
-  for (let i = 0; i < 14; i++) {
-    const [x, y, r] = [60 + Math.random() * (w - 120), 60 + Math.random() * (h - 120), 20 + Math.random() * 40];
-    const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(186,164,98,.45)');
-    g.addColorStop(1, 'rgba(186,164,98,0)');
-    c.fillStyle = g;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-});
 
 export const gravel = () => paint(512, 512, (c, w, h) => grain(c, w, h, '#85877f', 'rgba(60,62,58,.4)', 'rgba(170,168,155,.4)', 9000));
 export const sand = () => paint(256, 256, (c, w, h) => grain(c, w, h, '#e6d2a0', 'rgba(180,150,95,.35)', 'rgba(255,245,215,.5)', 2500));
@@ -50,9 +46,8 @@ export const water = () => paint(256, 256, (c, w, h) => {
   }
 });
 
-/** Bitume, avec les traces de gomme sur les trajectoires et les lignes blanches de bord. u = travers, v = longueur. */
-export const asphalt = () => paint(1024, 1024, (c, w, h) => {
-  grain(c, w, h, '#4a4c50', 'rgba(25,26,28,.28)', 'rgba(125,127,130,.2)', 60000);
+/** Traces de gomme et lignes blanches de bord, posées sur le bitume. u = travers, v = longueur. */
+export const roadMarks = () => paint(512, 256, (c, w, h) => {
   for (const [x, width, alpha] of [[0.36, 0.13, 0.22], [0.64, 0.13, 0.22], [0.5, 0.42, 0.1]]) {
     const g = c.createLinearGradient((x - width) * w, 0, (x + width) * w, 0);
     g.addColorStop(0, 'rgba(15,15,17,0)');

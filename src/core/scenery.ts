@@ -1,9 +1,9 @@
 import { nearestOnTrack, pointAlong, RUNOFF, trackLength } from './track';
 import type { Point, Track } from './types';
 
-export type Theme = 'coast' | 'industry';
+export type Theme = 'coast' | 'industry' | 'provence' | 'mountain';
 export type PropKind =
-  | 'palm' | 'tree' | 'bush' | 'rock' | 'house' | 'parasol' | 'boat'
+  | 'palm' | 'tree' | 'fir' | 'bush' | 'rock' | 'house' | 'parasol' | 'boat'
   | 'warehouse' | 'container' | 'tank' | 'pallet' | 'tires';
 
 export interface Prop extends Point {
@@ -30,15 +30,17 @@ export const CURB_LENGTH = 26;
 
 /** Place occupée au sol par chaque modèle à l'échelle 1, en rayon. */
 export const RADIUS: Record<PropKind, number> = {
-  palm: 34, tree: 38, bush: 18, rock: 18, house: 75, parasol: 20, boat: 40,
+  palm: 34, tree: 38, fir: 30, bush: 18, rock: 18, house: 75, parasol: 20, boat: 40,
   warehouse: 150, container: 48, tank: 62, pallet: 18, tires: 16,
 };
 
-const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry' };
+const themes: Record<string, Theme> = { littoral: 'coast', 'zone-industrielle': 'industry', provence: 'provence', montagne: 'mountain' };
 export const themeOf = (track: Track): Theme => themes[track.id] ?? 'coast';
 
 const COUNTS: Record<Theme, [PropKind, number][]> = {
   coast: [['house', 14], ['boat', 12], ['parasol', 34], ['palm', 50], ['tree', 170], ['rock', 50], ['bush', 130]],
+  provence: [['house', 8], ['tree', 260], ['rock', 40], ['bush', 170]],
+  mountain: [['house', 9], ['rock', 130], ['fir', 300], ['bush', 60]],
   industry: [['warehouse', 15], ['tank', 16], ['container', 75], ['tree', 70], ['pallet', 50], ['bush', 60]],
 };
 

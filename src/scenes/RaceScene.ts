@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { aiInput } from '../core/ai';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { raceReward } from '../core/garage';
+import { unlockRewards } from '../core/rewards';
 import { stepCar } from '../core/physics';
 import { advance, formatTime, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
@@ -35,9 +36,9 @@ const SEND_EVERY = 3;
 const CAR_RADIUS = 20;
 const COUNTDOWN_MS = 3000;
 const OPPONENTS = [
-  { name: 'Nova', model: 'apex', color: 0x1e88e5, skill: 0.9 },
-  { name: 'Turbo', model: 'kurve', color: 0xffbe0b, skill: 0.75 },
-  { name: 'Diesel', model: 'toro', color: 0x2a9d8f, skill: 0.6 },
+  { name: 'Nova', model: 'apex', livery: 'racing', color: 0x1e88e5, skill: 0.9 },
+  { name: 'Turbo', model: 'kurve', livery: 'stripes', color: 0xffbe0b, skill: 0.75 },
+  { name: 'Diesel', model: 'toro', livery: 'bicolor', color: 0x2a9d8f, skill: 0.6 },
 ] as const;
 const MAP = { x: 1050, y: 510, width: 200, height: 180 };
 
@@ -212,7 +213,7 @@ export class RaceScene extends Phaser.Scene {
       add(me, 'Vous', this.save.setup, computeStats(this.save.setup), 'player', 1, me === 'host' ? 2 : 3),
       ...(friend ? [add(me === 'host' ? 'guest' : 'host', 'Votre ami', friend, computeStats(friend), 'remote', 0.75, me === 'host' ? 3 : 2)] : []),
       ...rivals.map((o, i) =>
-        add(o.name, o.name, { ...DEFAULT_SETUP, model: o.model, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, me === 'guest' ? 'remote' : 'ai', o.skill, i),
+        add(o.name, o.name, { ...DEFAULT_SETUP, model: o.model, livery: o.livery, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, me === 'guest' ? 'remote' : 'ai', o.skill, i),
       ),
     ];
   }
@@ -342,25 +343,27 @@ export class RaceScene extends Phaser.Scene {
     this.audio?.finish(position === 1);
     const oldBest = this.save.bestLaps[this.track.id];
     const record = oldBest === undefined || result.bestLapMs < oldBest;
+    const { save, gained } = unlockRewards(this.save, this.track.id, position);
     writeSave({
-      ...this.save,
-      money: this.save.money + result.reward,
-      bestLaps: { ...this.save.bestLaps, [this.track.id]: record ? result.bestLapMs : oldBest },
+      ...save,
+      money: save.money + result.reward,
+      bestLaps: { ...save.bestLaps, [this.track.id]: record ? result.bestLapMs : oldBest },
     });
 
-    const panel = this.add.rectangle(640, 350, 560, 460, 0x14171c, 0.94).setScrollFactor(0).setDepth(20);
+    const panel = this.add.rectangle(640, 360, 640, 540, 0x14171c, 0.94).setScrollFactor(0).setDepth(20);
     const title = position === 1 ? 'Victoire !' : `Arrivée en position ${position}`;
     const lines = [
       `Temps : ${formatTime(result.totalMs)}`,
       `Meilleur tour : ${formatTime(result.bestLapMs)}${record ? ' (record)' : ''}`,
       `Gains : ${result.reward} crédits`,
+      ...gained.map((r) => `Débloqué au garage : ${r.label}`),
       '',
       ...order.map((i, rank) => `${rank + 1}. ${this.racers[i].name}`),
     ];
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
-    this.add.text(640, panel.y - 185, title, { ...style, fontSize: '42px', fontStyle: 'bold' }).setOrigin(0.5).setScrollFactor(0).setDepth(21);
+    this.add.text(640, panel.y - 225, title, { ...style, fontSize: '42px', fontStyle: 'bold' }).setOrigin(0.5).setScrollFactor(0).setDepth(21);
     this.add.text(640, panel.y - 10, lines, { ...style, fontSize: '24px', align: 'center', lineSpacing: 5 }).setOrigin(0.5).setScrollFactor(0).setDepth(21);
-    const y = panel.y + 180;
+    const y = panel.y + 220;
     const again = () => (this.duo?.open ? this.scene.start('duo') : this.scene.restart({ trackId: this.track.id }));
     textButton(this, 520, y, this.duo?.open ? 'Salon' : 'Rejouer', again).setScrollFactor(0).setDepth(21);
     textButton(this, 750, y, 'Menu', () => this.quit()).setScrollFactor(0).setDepth(21);

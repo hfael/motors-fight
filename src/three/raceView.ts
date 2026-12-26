@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { CarSetup, CarState, Track } from '../core/types';
 import { createCar } from './cars';
-import { disposeScene, renderStage } from './stage';
+import { disposeScene, environment, renderStage } from './stage';
 import { buildWorld } from './world';
 
-const WHEEL_RADIUS = 6;
+const WHEEL_RADIUS = 4.25;
 const SUN = new THREE.Vector3(-420, 760, -340);
 
 interface CarView {
@@ -16,7 +16,10 @@ interface CarView {
 }
 
 export function addLights(scene: THREE.Scene, shadowRange: number): THREE.DirectionalLight {
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x77704f, 1.5));
+  // Reflets sur la peinture et les vitres.
+  scene.environment = environment();
+  scene.environmentIntensity = 0.45;
+  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x77704f, 1));
   const sun = new THREE.DirectionalLight(0xfff1d6, 3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -45,8 +48,6 @@ export class RaceView {
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
       const front = [find('fl'), find('fr')].filter((w) => w !== undefined);
       const wheels = [...front, find('rl'), find('rr')].filter((w) => w !== undefined);
-      // Braquer d'abord, rouler ensuite.
-      for (const w of wheels) w.rotation.order = 'YZX';
       this.scene.add(group);
       return { group, wheels, front, heading: 0, steer: 0 };
     });

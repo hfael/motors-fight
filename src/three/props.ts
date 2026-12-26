@@ -29,6 +29,12 @@ export const MODELS: Record<PropKind, () => THREE.BufferGeometry> = {
     part(blob(22), 0x4c7437, 14, 88, 8, [1.1, 0.5, 1.1]),
     part(blob(20), 0x456b33, -15, 86, -8, [1.1, 0.55, 1.1]),
   ]),
+  fir: () => merge([
+    part(cylinder(3, 4, 18), 0x5c4433, 0, 9),
+    part(new THREE.ConeGeometry(27, 46, 8), 0x2c4f36, 0, 38),
+    part(new THREE.ConeGeometry(21, 40, 8), 0x33593c, 0, 60),
+    part(new THREE.ConeGeometry(14, 34, 8), 0x3b6444, 0, 82),
+  ]),
   palm: () => merge([
     part(cylinder(2.5, 4, 90), 0x8a6a48, 0, 45),
     ...Array.from({ length: 9 }, (_, i) => {
@@ -94,6 +100,7 @@ export const TINTS: Partial<Record<PropKind, number[]>> = {
   parasol: [0xe0574a, 0xf4c542, 0x3f8fc4, 0xffffff],
   boat: [0xffffff, 0xfff3dc, 0xe6f1f7, 0xffffff],
   tree: [0xffffff, 0xe8f0d8, 0xd6e6cc, 0xfff6e0],
+  fir: [0xffffff, 0xe0f0e4, 0xd0e4dc, 0xf0f4dc],
   house: [0xffffff, 0xfff0e0, 0xf3e6d8, 0xffe9d2],
   warehouse: [0xffffff, 0xe4ebf0, 0xf2ebdf, 0xdfe6e0],
   bush: [0xffffff, 0xf0f0d0, 0xe0f0d8, 0xffffff],

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /** Image 3D plein écran, placée sous l'interface dessinée par Phaser. */
 let renderer: THREE.WebGLRenderer | null = null;
@@ -15,6 +16,18 @@ function getRenderer(): THREE.WebGLRenderer {
     document.body.prepend(renderer.domElement);
   }
   return renderer;
+}
+
+let reflections: THREE.Texture | null = null;
+
+/** Lumière d'ambiance commune à toutes les scènes, calculée une seule fois. */
+export function environment(): THREE.Texture {
+  if (!reflections) {
+    const generator = new THREE.PMREMGenerator(getRenderer());
+    reflections = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+    generator.dispose();
+  }
+  return reflections;
 }
 
 export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {

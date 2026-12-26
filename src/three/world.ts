@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { BEACH_Y, beside, CURB_LENGTH, grandstandSpot, placeCurbs, placeProps, SEA_Y, shapeAt, STAND_LENGTH, themeOf, type Prop, type PropKind } from '../core/scenery';
+import { BEACH_Y, beside, CURB_LENGTH, grandstandSpot, placeCurbs, placeProps, SEA_Y, shapeAt, STAND_LENGTH, themeOf, type Prop, type PropKind, type Theme } from '../core/scenery';
 import { nearestOnTrack, RUNOFF, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
 import { merge, MODELS, part, TINTS } from './props';
 import * as tex from './textures';
 
-const SKY_TOP = 0x3f7fc4;
 const HORIZON = 0xcfe0ea;
 
 /** Surfaces à plat : dessinées avant tout le reste et dans cet ordre, donc sans scintillement entre elles. */
@@ -78,17 +77,8 @@ function instances(scene: THREE.Scene, geometry: THREE.BufferGeometry, items: Pl
   scene.add(mesh);
 }
 
-function addSky(scene: THREE.Scene, coast: boolean): void {
-  const sky = new THREE.SphereGeometry(9000, 24, 16);
-  const position = sky.getAttribute('position');
-  const colors: number[] = [];
-  const [top, low] = [new THREE.Color(SKY_TOP), new THREE.Color(HORIZON)];
-  for (let i = 0; i < position.count; i++) {
-    const t = Math.min(1, Math.max(0, position.getY(i) / 5000));
-    colors.push(...low.clone().lerp(top, Math.sqrt(t)).toArray());
-  }
-  sky.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const dome = new THREE.Mesh(sky, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
+function addSky(scene: THREE.Scene, theme: Theme): void {
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.MeshBasicMaterial({ map: tex.photo('sky'), side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
   dome.position.set(2000, 0, 1500);
   dome.renderOrder = -200;
   scene.add(dome);
@@ -101,10 +91,10 @@ function addSky(scene: THREE.Scene, coast: boolean): void {
     for (let i = 0; i <= count; i++) {
       const a = (i / count) * Math.PI * 2;
       // Côté mer, pas de collines : l'horizon reste dégagé.
-      const open = coast ? Math.min(1, Math.max(0, (0.35 - Math.sin(a)) * 3)) : 1;
+      const open = theme === 'coast' ? Math.min(1, Math.max(0, (0.35 - Math.sin(a)) * 3)) : 1;
       const wave = 0.55 + 0.25 * Math.sin(a * 5 + layer * 2) + 0.14 * Math.sin(a * 13 + layer) + 0.08 * Math.sin(a * 31 + layer * 5);
       points.push(2000 + Math.cos(a) * radius, -20, 1500 + Math.sin(a) * radius);
-      points.push(2000 + Math.cos(a) * radius, -20 + height * wave * open, 1500 + Math.sin(a) * radius);
+      points.push(2000 + Math.cos(a) * radius, -20 + height * wave * open * (theme === 'mountain' ? 1.9 : 1), 1500 + Math.sin(a) * radius);
       if (i < count) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     }
     const g = new THREE.BufferGeometry();
@@ -114,18 +104,6 @@ function addSky(scene: THREE.Scene, coast: boolean): void {
     hills.renderOrder = -190 + layer;
     scene.add(hills);
   }
-
-  const clouds: Placed[] = Array.from({ length: 26 }, (_, i) => ({
-    x: 2000 + Math.cos(i * 2.4) * (2600 + (i % 5) * 700),
-    y: 1500 + Math.sin(i * 2.4) * (2600 + (i % 5) * 700),
-    height: 1300 + (i % 4) * 240,
-    angle: i,
-    scale: 1 + (i % 3) * 0.5,
-  }));
-  const puff = merge([[0, 0, 170], [150, -10, 120], [-160, -15, 130], [60, 40, 110]].map(([x, y, r]) => part(new THREE.IcosahedronGeometry(r, 2), 0xffffff, x, y, 0, [1, 0.35, 0.7])));
-  const cloudMesh = new THREE.InstancedMesh(puff, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false, toneMapped: false }), clouds.length);
-  clouds.forEach((c, i) => cloudMesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.height, c.y), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.angle), new THREE.Vector3().setScalar(c.scale!))));
-  scene.add(cloudMesh);
 }
 
 function addRoad(scene: THREE.Scene, track: Track): void {
@@ -133,7 +111,10 @@ function addRoad(scene: THREE.Scene, track: Track): void {
   const side = tex.runoff();
   flat(scene, ribbon(track, half, half + RUNOFF, 256), new THREE.MeshStandardMaterial({ map: side, roughness: 0.9 }), 5);
   flat(scene, ribbon(track, -half, -half - RUNOFF, 256), new THREE.MeshStandardMaterial({ map: side, roughness: 0.9 }), 5);
-  flat(scene, ribbon(track, -half, half, track.roadWidth), new THREE.MeshStandardMaterial({ map: tex.asphalt(), roughness: 0.82 }), 6);
+  const asphalt = tex.photo('asphalt');
+  asphalt.repeat.set(3, 3);
+  flat(scene, ribbon(track, -half, half, track.roadWidth), new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.82 }), 6);
+  flat(scene, ribbon(track, -half, half, track.roadWidth), new THREE.MeshStandardMaterial({ map: tex.roadMarks(), transparent: true, roughness: 0.82 }), 7);
 
   const start = shapeAt(track, 0);
   const place = (mesh: THREE.Object3D, x: number, y: number, z: number) => {
@@ -145,7 +126,7 @@ function addRoad(scene: THREE.Scene, track: Track): void {
     scene.add(holder);
   };
   const lineGeometry = new THREE.PlaneGeometry(track.roadWidth - 12, 32).rotateX(-Math.PI / 2).rotateY(Math.PI / 2);
-  const line = flat(scene, lineGeometry, new THREE.MeshStandardMaterial({ map: tex.checker(), roughness: 0.7 }), 7);
+  const line = flat(scene, lineGeometry, new THREE.MeshStandardMaterial({ map: tex.checker(), transparent: true, roughness: 0.7 }), 8);
   place(line, 0, 0, 0);
 
   // Portique de départ.
@@ -227,11 +208,12 @@ function addGrandstand(scene: THREE.Scene, track: Track): void {
 /** Construit tout le circuit. Les voitures et la caméra viennent de RaceView. */
 export function buildWorld(track: Track): THREE.Scene {
   const scene = new THREE.Scene();
-  const coast = themeOf(track) === 'coast';
+  const theme = themeOf(track);
+  const coast = theme === 'coast';
   scene.fog = new THREE.Fog(HORIZON, 2200, 9000);
-  addSky(scene, coast);
+  addSky(scene, theme);
 
-  const ground = coast ? tex.grass() : tex.gravel();
+  const ground = theme === 'industry' ? tex.gravel() : tex.photo('grass');
   flat(scene, plane(-5500, -6000, 9500, 9000, 420), new THREE.MeshStandardMaterial({ map: ground, roughness: 1 }), 0);
   if (coast) {
     flat(scene, plane(-5500, BEACH_Y, 9500, SEA_Y + 20, 200), new THREE.MeshStandardMaterial({ map: tex.sand(), roughness: 1 }), 1);
