@@ -7,15 +7,19 @@ import { RaceScene } from './scenes/RaceScene';
 import { preloadPhotos } from './three/textures';
 import { reloadIfStale } from './ui/freshVersion';
 import { gameSize, SharpPlugin } from './ui/sharp';
+import { setUpPhone, TOUCH } from './ui/touch';
 
 void reloadIfStale();
 preloadPhotos();
+setUpPhone();
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   transparent: true,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, ...gameSize() },
+  // Un doigt conduit pendant qu'un autre touche un bouton.
+  input: { activePointers: TOUCH ? 4 : 1, windowEvents: !TOUCH },
   plugins: { scene: [{ key: 'sharp', plugin: SharpPlugin }] },
   scene: [MenuScene, ChooseScene, GarageScene, DuoScene, RaceScene],
 });

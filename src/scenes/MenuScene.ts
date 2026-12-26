@@ -3,17 +3,13 @@ import { formatTime } from '../core/race';
 import { loadSave } from '../core/save';
 import { TRACKS } from '../core/track';
 import { reloadIfStale } from '../ui/freshVersion';
+import { setBackdrop } from '../ui/backdrop';
 import { textButton } from '../ui/textButton';
+import { TOUCH } from '../ui/touch';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
     super('menu');
-  }
-
-  preload(): void {
-    if (!this.textures.exists('menu-background')) {
-      this.load.image('menu-background', `${import.meta.env.BASE_URL}textures/menu.jpg`);
-    }
   }
 
   create(): void {
@@ -25,10 +21,9 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     void reloadIfStale();
-    if (this.textures.exists('menu-background')) {
-      this.add.image(640, 360, 'menu-background').setDisplaySize(1280, 720);
-      this.add.rectangle(640, 360, 1280, 720, 0x10151c, 0.62);
-    }
+    // Le décor va jusqu'aux bords de la fenêtre, plus large que l'interface sur un téléphone.
+    const veil = 'rgba(16, 21, 28, 0.62)';
+    setBackdrop(this, `linear-gradient(${veil}, ${veil}), url("${import.meta.env.BASE_URL}textures/menu.jpg") center / cover`);
     const save = loadSave();
     const style = { fontFamily: 'sans-serif', color: '#e4e9ef', fontSize: '22px' };
     this.add
@@ -49,6 +44,9 @@ export class MenuScene extends Phaser.Scene {
     });
     textButton(this, 520, 615, 'Garage', () => this.scene.start('garage'));
     textButton(this, 750, 615, 'Jouer en duo', () => this.scene.start('duo'));
-    this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause', { ...style, fontSize: '18px' }).setOrigin(0.5);
+    const help = TOUCH
+      ? 'Pouce gauche pour tourner, pouce droit pour accélérer et freiner'
+      : 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause';
+    this.add.text(640, 690, help, { ...style, fontSize: TOUCH ? '24px' : '18px' }).setOrigin(0.5);
   }
 }

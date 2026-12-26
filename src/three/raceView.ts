@@ -11,8 +11,9 @@ import { LOOKS } from './looks';
 import { DAY, type Mood } from './mood';
 import { addCarLights } from './night';
 import { createPitCrew, type PitCrew } from './pitCrew';
+import { QUALITY } from './quality';
 import { GiantScreens } from './screens';
-import { disposeScene, environment, filmStage, openAir, renderStage } from './stage';
+import { disposeScene, environment, filmStage, openAir, renderStage, strained } from './stage';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -44,6 +45,8 @@ export interface PitView {
 /** L'équipe attend cette distance devant la voiture, et reste un moment après son départ. */
 const CREW_AHEAD = 190;
 const CREW_STAYS = 3;
+/** Sur téléphone : au-delà, une voiture n'a plus d'ombre. */
+const CAR_SHADOW = 350;
 
 export function addLights(scene: THREE.Scene, shadowRange: number, { sun: { from, color, intensity }, fill, shine }: Mood = DAY): THREE.DirectionalLight {
   // Reflets sur la peinture et les vitres.
@@ -52,7 +55,7 @@ export function addLights(scene: THREE.Scene, shadowRange: number, { sun: { from
   scene.add(new THREE.HemisphereLight(fill.sky, fill.ground, fill.intensity));
   const sun = new THREE.DirectionalLight(color, intensity);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(QUALITY.shadowMap, QUALITY.shadowMap);
   Object.assign(sun.shadow.camera, { left: -shadowRange, right: shadowRange, top: shadowRange, bottom: -shadowRange, near: 50, far: 2600 });
   sun.shadow.normalBias = 1.2;
   sun.position.set(...from);
@@ -84,6 +87,8 @@ export class RaceView {
   private readonly mirror = new THREE.PerspectiveCamera(26, 2.5 / 0.66, 4, 16000);
   private reflection: THREE.WebGLRenderTarget | null = null;
   private frame = 0;
+  /** Décor à masquer au loin, sur téléphone : ses carreaux et le rayon d'un objet. */
+  private readonly distant: { mesh: THREE.InstancedMesh; size: number }[] = [];
   private readonly screens: GiantScreens;
   /** Voitures de la première à la dernière, pour la réalisation des écrans géants. */
   order: number[];
@@ -93,13 +98,14 @@ export class RaceView {
   constructor(private readonly track: Track, private readonly setups: CarSetup[], names: string[] = []) {
     this.scene = buildWorld(track);
     this.sky = this.scene.getObjectByName('sky');
+    if (QUALITY.reach < Infinity) this.listDistant();
     this.mood = LOOKS[themeOf(track)].mood ?? DAY;
-    this.sun = addLights(this.scene, 700, this.mood);
+    this.sun = addLights(this.scene, QUALITY.shadowRange, this.mood);
     this.order = setups.map((_, i) => i);
     this.screens = new GiantScreens(this.scene, track, setups.map(({ color }, i) => ({ name: names[i] ?? '', color })));
     this.cars = setups.map((setup, i) => {
       // Les adversaires sont dessinés plus simplement : à douze, l'image reste fluide.
-      const group = createCar(setup, i === 0 ? 1 : 0.5);
+      const group = createCar(setup, i === 0 ? 1 : QUALITY.rivals);
       group.rotation.order = 'YZX';
       // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
       group.traverse((o) => {
@@ -139,10 +145,41 @@ export class RaceView {
     const strut = this.cars[0].group.getObjectByName('halo-strut');
     if (strut) strut.visible = !driving;
     this.screens.update(states, this.order, dt);
-    // Une image sur quatre suffit, et jamais en même temps que le rétroviseur.
-    if (this.frame % 4 === 1) this.screens.film(this.camera, this.sky);
+    // Quelques images par seconde suffisent, et jamais en même temps que le rétroviseur.
+    if (this.distant.length > 0 && this.frame % 6 === 0) this.hideDistant();
+    if (this.frame % QUALITY.filmEvery === 1) this.screens.film(this.camera, this.sky);
     this.frame++;
     this.redraw();
+  }
+
+  private listDistant(): void {
+    this.scene.traverse((mesh) => {
+      if (!(mesh instanceof THREE.InstancedMesh)) return;
+      mesh.geometry.computeBoundingSphere();
+      mesh.computeBoundingSphere();
+      this.distant.push({ mesh, size: mesh.geometry.boundingSphere!.radius });
+    });
+  }
+
+  /** Masque ce qui est trop loin pour se voir sur un petit écran, et les ombres des voitures éloignées. */
+  private hideDistant(): void {
+    const eye = this.camera.position;
+    const reach = strained() ? QUALITY.shortReach : QUALITY.reach;
+    for (const { mesh, size } of this.distant) {
+      const { center, radius } = mesh.boundingSphere!;
+      mesh.visible = center.distanceTo(eye) - radius < size * reach;
+    }
+    for (const [i, { group }] of this.cars.entries()) {
+      const casts = group.position.distanceTo(eye) < CAR_SHADOW;
+      if (group.userData.casts === casts) continue;
+      group.userData.casts = casts;
+      group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        // La carrosserie suffit pour l'ombre d'un adversaire.
+        o.userData.casts ??= o.castShadow && (i === 0 || o.parent === group);
+        o.castShadow = casts && o.userData.casts;
+      });
+    }
   }
 
   /** Vitesse, régime et rapport affichés dans l'habitacle. */

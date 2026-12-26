@@ -9,6 +9,7 @@ import { CAR_MODELS } from '../three/cars';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { textButton } from '../ui/textButton';
+import { TOUCH } from '../ui/touch';
 
 const MODELS = Object.fromEntries(CAR_MODELS.map((m) => [m.value, m.label])) as Record<CarModel, string>;
 const WHEELS: Record<WheelStyle, string> = { classic: 'Classiques', sport: 'Sport', star: 'Étoile', mesh: 'Nid d’abeille', turbine: 'Turbine' };
@@ -19,8 +20,15 @@ const FINISHES: Record<PaintFinish, string> = { gloss: 'Brillante', matte: 'Mate
 const RIMS: Record<RimColor | 'stock', string> = { stock: 'Origine', silver: 'Argent', black: 'Noir', gold: 'Or', white: 'Blanc', red: 'Rouge', body: 'Carrosserie' };
 /** Teintes des détails : décoration, étriers et éclairage. */
 const TINTS = [0xffffff, 0x15171b, 0xe5202b, 0xff7a00, 0xffd400, 0x22c55e, 0x00d5ff, 0x2962ff, 0xa53dff, 0xff3fa4];
-const TABS = { car: 'Voiture', body: 'Carrosserie', paint: 'Peinture', details: 'Roues et détails', engine: 'Moteur' };
+const TABS = TOUCH
+  ? { car: 'Voiture', body: 'Carrosserie', paint: 'Peinture', livery: 'Décoration', details: 'Roues', lights: 'Détails', engine: 'Moteur' }
+  : { car: 'Voiture', body: 'Carrosserie', paint: 'Peinture', details: 'Roues et détails', engine: 'Moteur' };
+/** Sur téléphone, les réglages sont agrandis pour les doigts et répartis sur plus d'onglets. */
+const PANEL = { x: 478, y: 178, scale: 1.3 };
+type Tab = 'car' | 'body' | 'paint' | 'livery' | 'details' | 'lights' | 'engine';
 const [LEFT, RIGHT] = [640, 1244];
+/** Hauteur du premier réglage, sous les onglets. */
+const START = 168;
 const PAINTS = [...COLORS, ...REWARDS.flatMap((r) => (r.kind === 'color' ? [{ value: r.value, label: r.label }] : []))];
 const UPGRADES: Record<UpgradeKind, string> = { engine: 'Moteur', tires: 'Pneus', brakes: 'Freins' };
 
@@ -31,7 +39,7 @@ export class GarageScene extends Phaser.Scene {
   /** Voiture regardée sans la posséder. */
   private preview: CarModel | null = null;
   private hint!: Phaser.GameObjects.Text;
-  private tab: keyof typeof TABS = 'car';
+  private tab: Tab = 'car';
   /** Hauteur où se pose le prochain réglage. */
   private y = 0;
 
@@ -69,7 +77,7 @@ export class GarageScene extends Phaser.Scene {
     const { money } = this.save;
     const setup = this.preview ? { ...this.save.setup, model: this.preview } : this.save.setup;
     const fixed = (key: keyof CarSetup) => FIXED_LOOKS[setup.model]?.includes(key) ?? false;
-    this.label(60, 40, 'Garage', 48);
+    this.label(60, 40, 'Garage', TOUCH ? 40 : 48);
     this.label(1220, 50, `${money} crédits`, 30).setOrigin(1, 0);
 
     this.view.setCar(setup);
@@ -78,8 +86,8 @@ export class GarageScene extends Phaser.Scene {
 
     const change = (c: Partial<Look>) => this.apply(setAppearance(this.save, c));
     this.sale(money);
-    this.y = 96;
     this.tabs();
+    const before = new Set(this.children.list);
     if (this.tab === 'car') {
       this.choices('Modèle', MODELS, setup.model, (model) => {
         if (ownsCar(this.save, model)) return change({ model });
@@ -113,17 +121,29 @@ export class GarageScene extends Phaser.Scene {
         this.y += 50 + 50 * Math.ceil(PAINTS.length / 11);
       }
       if (!fixed('finish')) this.choices('Finition', FINISHES, setup.finish ?? 'gloss', (finish) => change({ finish }));
+    }
+    if (this.tab === (TOUCH ? 'livery' : 'paint')) {
       if (!fixed('livery')) this.choices('Décoration', LIVERIES, setup.livery, (livery) => change({ livery }), 'livery');
       if (!fixed('accent')) this.tints('Couleur de la décoration', 'Auto', setup.accent, (accent) => change({ accent }));
     }
     if (this.tab === 'details') {
       this.choices('Jantes', WHEELS, setup.wheels, (wheels) => change({ wheels }));
       this.choices('Couleur des jantes', RIMS, setup.rim ?? 'stock', (rim) => change({ rim: rim === 'stock' ? undefined : rim }));
+    }
+    if (this.tab === (TOUCH ? 'lights' : 'details')) {
       this.tints('Étriers de frein', 'Origine', setup.caliper, (caliper) => change({ caliper }));
       this.tints('Éclairage sous la voiture', 'Aucun', setup.neon, (neon) => change({ neon }));
     }
     if (this.tab === 'engine') this.upgrades(setup, money);
+    if (TOUCH) this.enlarge(this.children.list.filter((o) => !before.has(o)));
     textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
+  }
+
+  /** Agrandit les réglages, à droite de la voiture. */
+  private enlarge(settings: Phaser.GameObjects.GameObject[]): void {
+    const { x, y, scale } = PANEL;
+    for (const o of settings) if (o instanceof Phaser.GameObjects.Text) o.setResolution(o.style.resolution * scale);
+    this.add.container(x - LEFT * scale, y - START * scale, settings).setScale(scale);
   }
 
   private upgrades(setup: CarSetup, money: number): void {
@@ -140,16 +160,16 @@ export class GarageScene extends Phaser.Scene {
   }
 
   private tabs(): void {
-    let x = LEFT;
-    for (const [value, label] of Object.entries(TABS) as [keyof typeof TABS, string][]) {
-      const button = textButton(this, x, this.y + 22, label, () => {
+    let x = TOUCH ? 60 : LEFT;
+    for (const [value, label] of Object.entries(TABS) as [Tab, string][]) {
+      const button = textButton(this, x, TOUCH ? 126 : 118, label, () => {
         this.tab = value;
         this.draw();
-      }).setOrigin(0, 0.5).setFontSize(20).setPadding(12, 10);
+      }).setOrigin(0, 0.5).setFontSize(TOUCH ? 26 : 20).setPadding(TOUCH ? 17 : 12, TOUCH ? 16 : 10);
       if (value === this.tab) button.setBackgroundColor('#e5383b').disableInteractive();
       x += button.width + 6;
     }
-    this.y += 72;
+    this.y = START;
   }
 
   /** Tire une apparence complète parmi ce que le joueur peut utiliser. */

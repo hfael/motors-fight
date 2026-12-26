@@ -1,13 +1,17 @@
 import Phaser from 'phaser';
+import { TOUCH } from './touch';
 
 /** Les scènes placent leurs éléments dans cette surface, quelle que soit la taille de l'écran. */
 export const WIDTH = 1280;
 export const HEIGHT = 720;
 
+/** Sur téléphone, l'interface reste nette à moins de points, et la puce graphique garde sa force pour la 3D. */
+const MOST = TOUCH ? 1.4 : 3;
+
 /** Pixels réels de l'écran pour un pixel de la surface de travail. Au-delà de 3, le gain ne se voit plus. */
 export function pixelScale(): number {
   const shown = Math.min(window.innerWidth / WIDTH, window.innerHeight / HEIGHT);
-  return Phaser.Math.Clamp(shown * window.devicePixelRatio, 1, 3);
+  return Phaser.Math.Clamp(shown * window.devicePixelRatio, 1, MOST);
 }
 
 export const gameSize = (): { width: number; height: number } => {
