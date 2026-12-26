@@ -6,6 +6,7 @@ import { beside, nearestOnTrack, shapeAt, trackLength } from '../core/track';
 import type { CarState, Point, Track } from '../core/types';
 import { merge, part } from './parts';
 import { filmStage } from './stage';
+import { banner } from './textures';
 
 /** Taille d'un écran géant, au format 16/9 : environ 17 mètres de large. */
 const WIDTH = 210;
@@ -32,7 +33,6 @@ function frameModel(): THREE.BufferGeometry {
       part(box(5, 36, 5), 0x4e5860, side * WIDTH * 0.36, -4, -5),
       part(box(4, HEIGHT, 4), 0x4e5860, side * WIDTH * 0.3, HEIGHT * 0.42, -22, [1, 1, 1], [0.42, 0, 0]),
     ]),
-    ...[-0.3, 0, 0.3].map((k) => part(box(WIDTH, 3, 4), 0x3a4148, 0, middle + k * HEIGHT, -9)),
   ]);
 }
 
@@ -134,7 +134,10 @@ export class GiantScreens {
       });
     });
     frames.castShadow = true;
-    scene.add(frames, this.glass);
+    // Au dos, le nom du jeu : on le voit en s'éloignant.
+    const back = new THREE.InstancedMesh(new THREE.PlaneGeometry(WIDTH, WIDTH / 8).rotateY(Math.PI).translate(0, 12 + HEIGHT / 2, -8.2), new THREE.MeshStandardMaterial({ map: banner('MOTORS FIGHT'), roughness: 0.6 }), spots.length);
+    spots.forEach((matrix, i) => back.setMatrixAt(i, matrix));
+    scene.add(frames, this.glass, back);
   }
 
   /** Un écran sur le toit de chaque tribune et un sur les stands, tournés vers les voitures qui arrivent. */

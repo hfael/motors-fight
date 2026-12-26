@@ -7,13 +7,15 @@ import { beside, nearestOnTrack, RUNOFF, shapeAt, trackLength } from '../core/tr
 import type { Point, Track } from '../core/types';
 import { PLANTS, type PlantKind } from './foliage';
 import { merge, part } from './parts';
+import { addHorizon, enrichGround } from './horizon';
+import { LOOKS, type Look } from './looks';
+import { addMeadow } from './meadow';
 import { MODELS, TINTS } from './props';
 import { ground, strip, type Station } from './strips';
 import * as tex from './textures';
 import { tiles } from './tiles';
+import { addTrackside, chalet, farmhouse } from './trackside';
 import { addVenue } from './venue';
-
-const HORIZON = 0xcfe0ea;
 
 /** Hauteur des couches de sol au-dessus du terrain, assez écartées pour ne pas scintiller. */
 const LIFT = { runoff: 0.3, pad: 0.6, road: 0.9, marks: 1.5, line: 2 };
@@ -87,7 +89,7 @@ function lying(track: Track, p: Point, angle: number, half: number): { height: n
 }
 
 /** Ciel et collines lointaines, centrés sur la caméra par RaceView. */
-function addSky(scene: THREE.Scene, theme: Theme): void {
+function addSky(scene: THREE.Scene, theme: Theme, look: Look): void {
   const sky = new THREE.Group();
   sky.name = 'sky';
   scene.add(sky);
@@ -96,28 +98,7 @@ function addSky(scene: THREE.Scene, theme: Theme): void {
   dome.frustumCulled = false;
   sky.add(dome);
 
-  // Trois rangées de collines, de plus en plus bleues avec la distance.
-  for (const [layer, [radius, height, color]] of ([[7600, 1150, 0x8fa9c0], [6400, 720, 0x6f8c93], [5300, 380, 0x5d7a5c]] as const).entries()) {
-    const points: number[] = [];
-    const index: number[] = [];
-    const count = 140;
-    for (let i = 0; i <= count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      // Côté mer, pas de collines : l'horizon reste dégagé.
-      const open = theme === 'coast' ? Math.min(1, Math.max(0, (0.35 - Math.sin(a)) * 3)) : 1;
-      const wave = 0.55 + 0.25 * Math.sin(a * 5 + layer * 2) + 0.14 * Math.sin(a * 13 + layer) + 0.08 * Math.sin(a * 31 + layer * 5);
-      points.push(Math.cos(a) * radius, -400, Math.sin(a) * radius);
-      points.push(Math.cos(a) * radius, -60 + height * wave * open * (theme === 'mountain' ? 1.9 : 1), Math.sin(a) * radius);
-      if (i < count) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-    g.setIndex(index);
-    const hills = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: false, depthWrite: false, toneMapped: false }));
-    hills.renderOrder = -190 + layer;
-    hills.frustumCulled = false;
-    sky.add(hills);
-  }
+  addHorizon(sky, look, theme === 'coast');
 }
 
 /** Terrain : la grille des hauteurs, creusée sous la route, puis un sol plat jusqu'à l'horizon. */
@@ -157,10 +138,10 @@ function addTerrain(scene: THREE.Scene, track: Track, material: THREE.MeshStanda
 /** Taille d'un carreau d'herbe. */
 const GRASS = 420;
 
-function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMaterial): void {
+function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMaterial, look: Look): void {
   const half = track.roadWidth / 2;
   const stations = stationsOf(track);
-  const runoff = new THREE.MeshStandardMaterial({ map: tex.runoff(), roughness: 0.9 });
+  const runoff = new THREE.MeshStandardMaterial({ map: tex.RUNOFFS[look.runoff](), roughness: 0.9 });
   const at = (side: number, k: number) => (s: RoadStation) => {
     const width = s.reach[side < 0 ? 0 : 1] * k;
     return { offset: side * (half + width), u: width / RUNOFF };
@@ -270,10 +251,11 @@ function footing(track: Track, p: Prop): number {
 export function buildWorld(track: Track): THREE.Scene {
   const scene = new THREE.Scene();
   const theme = themeOf(track);
-  scene.fog = new THREE.Fog(HORIZON, 2600, 9000);
-  addSky(scene, theme);
+  const look = LOOKS[theme];
+  scene.fog = new THREE.Fog(look.haze, 2600, 9000);
+  addSky(scene, theme, look);
 
-  const grass = new THREE.MeshStandardMaterial({ map: theme === 'industry' ? tex.gravel() : tex.photo('grass'), roughness: 1 });
+  const grass = enrichGround(new THREE.MeshStandardMaterial({ map: theme === 'industry' ? tex.gravel() : tex.photo('grass'), roughness: 1 }), look.soil);
   addTerrain(scene, track, grass);
   const shore = shoreOf(track);
   if (shore) {
@@ -284,8 +266,10 @@ export function buildWorld(track: Track): THREE.Scene {
     ground(scene, plane(x0, shore.sea, x1, z1, 420).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex.water(), roughness: 0.25, metalness: 0.1 }));
   }
 
-  addRoad(scene, track, grass);
+  addRoad(scene, track, grass, look);
   addCurbsAndRails(scene, track);
+  addTrackside(scene, track, look.balloons, theme === 'mountain');
+  addMeadow(scene, track, look);
   const { tarmac, lines } = addVenue(scene, track);
   if (tarmac) ground(scene, tarmac.translate(0, LIFT.pad, 0), new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }));
   if (lines) ground(scene, lines.translate(0, LIFT.pad + 0.6, 0), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
@@ -296,7 +280,8 @@ export function buildWorld(track: Track): THREE.Scene {
     const floating = kind === 'boat' || kind === 'parasol';
     const items = props.map((p) => ({ ...p, height: floating ? 0.5 : footing(track, p), color: TINTS[kind]?.[p.variant] }));
     if (kind in PLANTS) addPlants(scene, kind as PlantKind, items);
-    else instances(scene, MODELS[kind as Exclude<PropKind, PlantKind>](), items);
+    else if (kind === 'house') instances(scene, theme === 'mountain' ? chalet() : farmhouse(), items);
+    else instances(scene, MODELS[kind as Exclude<PropKind, PlantKind | 'house'>](), items);
   }
   return scene;
 }
