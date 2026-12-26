@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Le jeu compilé par Vite est copié tel quel dans l'application : elle se joue sans connexion.
+def game = tasks.register('copyGame', Sync) {
+    from rootProject.file('../dist')
+    into layout.buildDirectory.dir('game/www')
+    doFirst {
+        if (!rootProject.file('../dist/index.html').exists()) throw new GradleException('Lancez d\'abord : npm run build')
+    }
+}
+
+android {
+    namespace 'io.github.hfael.motorsfight'
+    compileSdk 36
+
+    defaultConfig {
+        // Définitif après la première publication sur le Play Store.
+        applicationId 'io.github.hfael.motorsfight'
+        minSdk 26
+        targetSdk 36
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as Integer)
+        versionName "1.0.${versionCode}"
+    }
+
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('game')
+
+    signingConfigs {
+        // La clé d'envoi reste hors du dépôt.
+        upload {
+            if (System.getenv('UPLOAD_KEYSTORE')) {
+                storeFile file(System.getenv('UPLOAD_KEYSTORE'))
+                storePassword System.getenv('UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('UPLOAD_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // S'installe à côté de la version du Play Store.
+            applicationIdSuffix '.essai'
+        }
+        release {
+            if (System.getenv('UPLOAD_KEYSTORE')) signingConfig signingConfigs.upload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild') { dependsOn game }

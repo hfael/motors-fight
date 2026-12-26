@@ -21,7 +21,9 @@ export class ChooseScene extends Phaser.Scene {
   create(data: { trackId?: string }): void {
     this.trackId = data.trackId ?? this.trackId;
     this.view = new GarageView();
+    this.events.once('back', () => this.scene.start('menu'));
     this.events.once('shutdown', () => {
+      this.events.off('back');
       this.view.dispose();
       hideStage();
     });

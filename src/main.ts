@@ -5,13 +5,15 @@ import { GarageScene } from './scenes/GarageScene';
 import { MenuScene } from './scenes/MenuScene';
 import { RaceScene } from './scenes/RaceScene';
 import { preloadPhotos } from './three/textures';
+import { APP, setUpBack } from './ui/app';
 import { reloadIfStale } from './ui/freshVersion';
 import { gameSize, SharpPlugin } from './ui/sharp';
 import { setUpPhone, TOUCH } from './ui/touch';
 
 void reloadIfStale();
 preloadPhotos();
-setUpPhone();
+// L'application est déjà en plein écran, couchée.
+if (!APP) setUpPhone();
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -23,6 +25,8 @@ const game = new Phaser.Game({
   plugins: { scene: [{ key: 'sharp', plugin: SharpPlugin }] },
   scene: [MenuScene, ChooseScene, GarageScene, DuoScene, RaceScene],
 });
+
+if (APP) setUpBack(game);
 
 window.addEventListener('resize', () => {
   const { width, height } = gameSize();
