@@ -1,4 +1,4 @@
-import { renderFlutter, renderOutdoors, renderPop, renderWheelGun } from './effects';
+import { renderFlutter, renderOutdoors, renderPop, renderStarter, renderWheelGun } from './effects';
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES, type EngineProfile } from './engines';
 import { clamp01, Gearbox } from './gearbox';
@@ -21,9 +21,15 @@ const ATTACK = 0.006;
 const SMOOTHING = 0.05;
 /** Temps que met le turbo à se charger. */
 const TURBO_LAG = 0.6;
+/** Au démarrage, le moteur prend pendant que le démarreur tourne encore. */
+const START_TIME = 0.7;
+/** Coupures par seconde de l'antipatinage. */
+const TRACTION_CUTS = 17;
 /** Écarts minimaux entre deux chocs, et entre deux lâchers de gaz. */
 const MIN_HIT_GAP = 0.1;
 const MIN_LIFT_GAP = 0.6;
+/** Entre deux allumages de la postcombustion. */
+const MIN_BURN_GAP = 2;
 /** Détonations d'échappement fabriquées, de la plus petite à la plus grosse. */
 const POP_SIZES: readonly number[] = [0, 0.25, 0.5, 0.75, 1];
 
@@ -44,6 +50,8 @@ interface Engine {
   hissGain: GainNode;
   whistleGain: GainNode;
   whineGain: GainNode;
+  /** Compresseur, sur les voitures qui en ont un. */
+  blower: { osc: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null;
   wind: BiquadFilterNode;
   windGain: GainNode;
   /** Le régime d'un vrai moteur tremble toujours un peu. */
@@ -51,6 +59,10 @@ interface Engine {
   box: Gearbox;
   /** Accélérateur ouvert au moins une fois depuis le dernier lâcher. */
   loaded: boolean;
+  /** Gaz ouverts à l'image précédente, pour l'allumage de la postcombustion. */
+  pushing: boolean;
+  /** Heure du démarrage à froid, ou null si le moteur tournait déjà. */
+  startedAt: number | null;
   /** Charge du turbo, de 0 à 1. */
   boost: number;
   updatedAt: number;
@@ -80,10 +92,14 @@ export class GameSound {
   onPop: ((size: number) => void) | null = null;
   /** Boucles déjà fabriquées, pour chaque voiture. */
   private readonly loops = new Map<CarModel, Loop[]>();
+  private readonly starters = new Map<string, AudioBuffer>();
   private model: CarModel = 'rossa';
+  /** Moteur froid : le prochain départ fait entendre le démarreur. */
+  private cold = false;
   private engine: Engine | null = null;
   private lastHit = -Infinity;
   private lastLift = -Infinity;
+  private lastBurn = -Infinity;
 
   constructor(ctx: AudioContext) {
     this.ctx = ctx;
@@ -123,6 +139,7 @@ export class GameSound {
   setCar(model: CarModel): void {
     if (model !== this.model) this.stop();
     this.model = model;
+    this.cold = true;
     this.loopsFor(model);
   }
 
@@ -153,10 +170,14 @@ export class GameSound {
       this.glide(loop.source.playbackRate, (rpm / loop.rpm) * pitch);
       this.glide(loop.gain.gain, loopWeight(engine.loops, rpm, i));
     });
+    if (profile.turbine > 0 && gas > 0.5 && !engine.pushing && revs > 0.2 && now - this.lastBurn > MIN_BURN_GAP) this.afterburner(now, profile.turbine);
+    engine.pushing = gas > 0.5;
     const load = blip ? Math.max(gas, 0.7) : gas;
     this.glide(engine.filter.frequency, 700 + 1600 * revs + (profile.brightness - 2300) * load * revs);
-    const volume = profile.volume * (IDLE_VOLUME + (1 - IDLE_VOLUME) * (0.25 * revs + load * (0.35 + 0.4 * revs)));
-    this.glide(engine.gain.gain, shifting ? volume * profile.shiftCut : volume, shifting ? 0.012 : blip ? 0.03 : SMOOTHING);
+    const awake = engine.startedAt === null ? 1 : clamp01((now - engine.startedAt) / START_TIME) ** 2;
+    const slipping = profile.tractionControl && box.gear === 0 && gas > 0.5 && revs > 0.4 && (now * TRACTION_CUTS) % 1 < 0.4;
+    const volume = awake * (slipping ? 0.45 : 1) * profile.volume * (IDLE_VOLUME + (1 - IDLE_VOLUME) * (0.25 * revs + load * (0.35 + 0.4 * revs)));
+    this.glide(engine.gain.gain, shifting ? volume * profile.shiftCut : volume, shifting || slipping ? 0.012 : blip ? 0.03 : SMOOTHING);
 
     const boost = engine.boost * profile.turbo;
     const { turbine } = profile;
@@ -168,6 +189,13 @@ export class GameSound {
     // Les pignons sifflent avec la vitesse de la voiture, à une hauteur qui dépend du rapport.
     this.glide(engine.whine.frequency, 150 + 2100 * box.speed * (1 - 0.05 * box.gear));
     this.glide(engine.whineGain.gain, 0.02 * profile.whine * box.speed);
+    if (engine.blower) {
+      // Lié au régime, il hurle dès qu'on accélère et retombe avec les gaz.
+      const pitchHz = rpm * 0.31 * pitch;
+      this.glide(engine.blower.osc.frequency, pitchHz);
+      this.glide(engine.blower.filter.frequency, pitchHz * 2.2);
+      this.glide(engine.blower.gain.gain, 0.13 * (profile.blower ?? 0) * revs * (0.25 + 0.75 * load));
+    }
     // L'air et les pneus : on les entend surtout à grande vitesse, gaz coupés.
     const pace = clamp01(speedRatio);
     this.glide(engine.wind.frequency, 250 + 900 * pace);
@@ -222,12 +250,12 @@ export class GameSound {
   /** Coupe le moteur. Une mélodie ou un choc en cours va jusqu'au bout. */
   stop(): void {
     if (!this.engine) return;
-    const { loops, hiss, whistle, whine, gain, hissGain, whistleGain, whineGain, windGain } = this.engine;
+    const { loops, hiss, whistle, whine, gain, hissGain, whistleGain, whineGain, blower, windGain } = this.engine;
     this.engine = null;
     this.announced = [];
-    for (const node of [gain, hissGain, whistleGain, whineGain, windGain]) this.glide(node.gain, 0);
+    for (const node of [gain, hissGain, whistleGain, whineGain, windGain, ...(blower ? [blower.gain] : [])]) this.glide(node.gain, 0);
     const end = this.ctx.currentTime + SMOOTHING * 10;
-    for (const source of [...loops.map((loop) => loop.source), hiss, whistle, whine]) source.stop(end);
+    for (const source of [...loops.map((loop) => loop.source), hiss, whistle, whine, ...(blower ? [blower.osc] : [])]) source.stop(end);
   }
 
   private loopsFor(model: CarModel): Loop[] {
@@ -244,6 +272,17 @@ export class GameSound {
       this.loops.set(model, loops);
     }
     return loops;
+  }
+
+  private starterFor(kind: NonNullable<EngineProfile['starter']>): AudioBuffer {
+    let buffer = this.starters.get(kind);
+    if (!buffer) {
+      const wave = renderStarter(this.ctx.sampleRate, kind);
+      buffer = this.ctx.createBuffer(1, wave.length, this.ctx.sampleRate);
+      buffer.getChannelData(0).set(wave);
+      this.starters.set(kind, buffer);
+    }
+    return buffer;
   }
 
   private startEngine(): Engine {
@@ -299,9 +338,29 @@ export class GameSound {
     const [whistle, whistleGain] = tone('sine', 2200);
     const [whine, whineGain] = tone('triangle', 150);
 
+    let blower: Engine['blower'] = null;
+    if (profile.blower) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = profile.idleRpm * 0.31;
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = profile.idleRpm * 0.7;
+      const blowerGain = silent();
+      osc.connect(band).connect(blowerGain).connect(this.mix);
+      osc.start();
+      blower = { osc, filter: band, gain: blowerGain };
+    }
+
+    const { starter } = profile;
+    const starting = this.cold && starter !== undefined;
+    if (starting) this.play(this.starterFor(starter), ctx.currentTime, 0.5, 1);
+    this.cold = false;
+
     return {
       profile, loops, hiss, whistle, whine, filter, gain, hissFilter, hissGain, whistleGain, whineGain,
-      wind, windGain, tremble: 0, box: new Gearbox(profile), loaded: false, boost: 0, updatedAt: ctx.currentTime,
+      blower, wind, windGain, tremble: 0, box: new Gearbox(profile), loaded: false,
+      pushing: false, startedAt: starting ? ctx.currentTime : null, boost: 0, updatedAt: ctx.currentTime,
     };
   }
 
@@ -319,6 +378,13 @@ export class GameSound {
       // Souvent par deux ou trois coups serrés, comme un vrai échappement.
       at += Math.random() < 0.45 ? 0.035 + 0.02 * Math.random() : 0.1 + 0.14 * Math.random();
     }
+  }
+
+  /** Allumage du réacteur à l'accélération : une détonation, puis un rugissement qui s'éteint. */
+  private afterburner(now: number, force: number): void {
+    this.lastBurn = now;
+    this.pop(now, 0.8 * force);
+    this.burst(now + 0.02, 1.1, 0.5 * force, 'lowpass', 1800, 260);
   }
 
   /** Une détonation dans l'échappement. Plus elle est forte, plus elle est grosse et grave. */
@@ -351,7 +417,12 @@ export class GameSound {
   /** Bruit du passage de rapport, propre à chaque boîte. */
   private shiftNoise(engine: Engine, gas: number): void {
     const now = this.ctx.currentTime;
-    const { gearbox } = engine.profile;
+    const { gearbox, clunk = 0 } = engine.profile;
+    // Les pignons s'engagent derrière le conducteur : un coup grave et un bruit de métal.
+    if (clunk > 0) {
+      this.note(70, now + 0.04, 0.12, 0.45 * clunk, 'sine');
+      this.burst(now + 0.04, 0.045, 0.3 * clunk, 'bandpass', 900, 500);
+    }
     if (gearbox === 'manual') {
       // Le levier quitte sa grille, puis s'enclenche.
       this.burst(now, 0.03, 0.4, 'bandpass', 2300, 1700);

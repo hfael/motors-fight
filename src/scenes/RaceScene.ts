@@ -446,7 +446,7 @@ export class RaceScene extends Phaser.Scene {
       .setDepth(10);
     this.lapNoteUntil = 0;
     this.pitNote = this.add
-      .text(698, 640, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 620 } })
+      .text(698, 640, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 580 } })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(10);
