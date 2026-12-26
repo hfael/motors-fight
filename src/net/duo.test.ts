@@ -96,6 +96,7 @@ describe('liaison duo', () => {
     peer.emit('open');
     peer.outgoing.ready();
     const hello = { type: 'hello', setup: DEFAULT_SETUP };
+    const hello3D = { type: 'hello', setup: { ...DEFAULT_SETUP, model: 'rally' } };
     const car = { id: 'guest', x: 1, y: 2, heading: 0, vx: 0, vy: 0, progress: -0.02 };
     const state = { type: 'state', cars: [car] };
     peer.outgoing.emit('data', JSON.stringify(hello));
@@ -106,6 +107,7 @@ describe('liaison duo', () => {
     for (const invalid of [
       null,
       { type: 'hello', setup: { ...DEFAULT_SETUP, upgrades: { engine: 4, tires: 0, brakes: 0 } } },
+      { type: 'hello', setup: { ...DEFAULT_SETUP, model: 'unknown' } },
       { type: 'start' },
       { type: 'state', cars: [] },
       { type: 'state', cars: [car, car] },
@@ -114,10 +116,11 @@ describe('liaison duo', () => {
       { type: 'unknown' },
     ]) peer.outgoing.emit('data', JSON.stringify(invalid));
     peer.outgoing.emit('data', JSON.stringify(state));
-    expect(handler.mock.calls).toEqual([[hello], [state]]);
+    peer.outgoing.emit('data', JSON.stringify(hello3D));
+    expect(handler.mock.calls).toEqual([[hello], [state], [hello3D]]);
     unsubscribe();
     peer.outgoing.emit('data', JSON.stringify(state));
-    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenCalledTimes(3);
     link.close();
   });
 

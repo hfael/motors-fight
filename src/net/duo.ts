@@ -38,6 +38,8 @@ const identifier = (value: unknown): value is string =>
 function validSetup(value: unknown): boolean {
   if (!record(value) || !record(value.upgrades)) return false;
   return integerIn(value.color, 0, 0xffffff) &&
+    (value.model === undefined || value.model === 'gt' || value.model === 'muscle' ||
+      value.model === 'rally' || value.model === 'compact') &&
     (value.wheels === 'classic' || value.wheels === 'sport' || value.wheels === 'star') &&
     (value.spoiler === 'none' || value.spoiler === 'small' || value.spoiler === 'large') &&
     integerIn(value.upgrades.engine, 0, MAX_UPGRADE_LEVEL) &&
