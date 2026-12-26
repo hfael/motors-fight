@@ -48,7 +48,7 @@ async function host() {
 describe('liaison duo', () => {
   it('donne un code et accepte un seul invité', async () => {
     const { peer, code, link } = await host();
-    expect(peer.id).toBe('motors-fight-duo-v7-' + code);
+    expect(peer.id).toBe('motors-fight-duo-v8-' + code);
     const first = new MockConnection();
     const second = new MockConnection();
     const opened = vi.fn();
@@ -79,7 +79,7 @@ describe('liaison duo', () => {
     peer.emit('open');
     await Promise.resolve();
     expect(resolved).not.toHaveBeenCalled();
-    expect(peer.connect).toHaveBeenCalledWith('motors-fight-duo-v7-abcdef123456', {
+    expect(peer.connect).toHaveBeenCalledWith('motors-fight-duo-v8-abcdef123456', {
       serialization: 'raw', reliable: true,
     });
     peer.outgoing.ready();

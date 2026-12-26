@@ -11,6 +11,14 @@ export const COLORS: { value: number; label: string }[] = [
   { value: 0x8e24aa, label: 'Violet' },
   { value: 0xf5f5f5, label: 'Blanc' },
   { value: 0x263238, label: 'Noir' },
+  { value: 0x8a9196, label: 'Gris' },
+  { value: 0xec407a, label: 'Rose' },
+  { value: 0x00bcd4, label: 'Cyan' },
+  { value: 0x9ccc2e, label: 'Citron vert' },
+  { value: 0x6d1023, label: 'Bordeaux' },
+  { value: 0x14245c, label: 'Bleu nuit' },
+  { value: 0x4b5a35, label: 'Kaki' },
+  { value: 0xc9b58c, label: 'Sable' },
 ];
 
 /** Prix pour passer du niveau 0 à 1, puis de 1 à 2, puis de 2 à 3. */
@@ -25,12 +33,12 @@ export const CAR_PRICES: Partial<Record<CarModel, number>> = { ronin: 500, titan
 
 /** Réglages d'apparence sans effet sur ces voitures : leur dessin est complet d'origine. */
 export const FIXED_LOOKS: Partial<Record<CarModel, readonly (keyof CarSetup)[]>> = {
-  monoplace: ['spoiler', 'kit'],
-  nocturne: ['color', 'spoiler', 'livery', 'kit'],
+  monoplace: ['spoiler'],
+  nocturne: ['color', 'spoiler', 'livery', 'finish', 'accent'],
 };
 
 /** Pendant les essais, toutes les voitures sont ouvertes. Remettre à false pour qu'elles s'achètent. */
-const ALL_CARS_OPEN = true;
+export const ALL_CARS_OPEN = true;
 
 /** Voiture gratuite ou achetée. */
 export const hasBought = (save: SaveData, model: CarModel): boolean => CAR_PRICES[model] === undefined || save.unlocked.includes(`car-${model}`);
@@ -72,22 +80,27 @@ export function buyUpgrade(save: SaveData, kind: UpgradeKind): SaveData | null {
   };
 }
 
-/** Change l'apparence, gratuitement. Un champ absent ou undefined garde sa valeur. */
+/** Choix d'apparence. */
+export type Look = Omit<CarSetup, 'upgrades'>;
+
+/** Change l'apparence, gratuitement. Un champ absent garde sa valeur ; undefined remet un réglage facultatif d'origine. */
 export function setAppearance(
   save: SaveData,
-  change: Partial<Pick<CarSetup, 'model' | 'color' | 'wheels' | 'spoiler' | 'livery' | 'kit'>>,
+  change: Partial<Look>,
 ): SaveData {
   const { setup } = save;
   return {
     ...save,
     setup: {
       ...setup,
+      ...change,
       model: change.model ?? setup.model,
       color: change.color ?? setup.color,
       wheels: change.wheels ?? setup.wheels,
       spoiler: change.spoiler ?? setup.spoiler,
       livery: change.livery ?? setup.livery,
       kit: change.kit ?? setup.kit,
+      upgrades: setup.upgrades,
     },
   };
 }

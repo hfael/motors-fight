@@ -75,9 +75,13 @@ export const MONOPLACE = {
 };
 
 /** Monoplace des années 2000 : museau haut, pontons creusés, boîte à air et roues découvertes. */
-export function monoplaceParts(livery: string): Record<'paint' | 'accent' | 'black' | 'steel' | 'tail', THREE.BufferGeometry[]> {
+export function monoplaceParts(livery: string, kit: string): Record<'paint' | 'accent' | 'black' | 'steel' | 'tail', THREE.BufferGeometry[]> {
   const [front, rear] = MONOPLACE.axles;
   const [zf, zr] = MONOPLACE.tracks;
+  // Du plus simple au plus complet : aileron de requin, déflecteurs, puis arceau de protection.
+  const level = ['none', 'street', 'race', 'wide', 'extreme'].indexOf(kit);
+  const fin = new THREE.Shape([[-6, 9], [-8, 13.4], [-20.5, 13], [-21, 6]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const halo = new THREE.CatmullRomCurve3([[-1.8, 9.6, 2.5], [0.6, 12.6, 2.4], [3.8, 12.9, 1.5], [5, 12.8, 0], [3.8, 12.9, -1.5], [0.6, 12.6, -2.4], [-1.8, 9.6, -2.5]].map((p) => new THREE.Vector3(...p)));
   const helmet = new THREE.SphereGeometry(1.75, 24, 16).scale(1.1, 1, 0.95).translate(0.6, 10.3, 0);
   return {
     paint: [
@@ -103,6 +107,14 @@ export function monoplaceParts(livery: string): Record<'paint' | 'accent' | 'bla
       ...(livery === 'racing' || livery === 'bicolor' ? both((side) => box(7.4, 3, 0.34, -25.4, 10.8, side * 6.6)) : []),
     ],
     black: [
+      ...(level >= 1 ? [new THREE.ExtrudeGeometry(fin, { depth: 0.25, bevelEnabled: false }).translate(0, 0, -0.125)] : []),
+      ...(level >= 2 ? [
+        ...both((side) => box(5, 3.2, 0.2, 9, 4, side * 6.2, 0.1)),
+        ...both((side) => box(3, 2.4, 0.2, 13, 3.4, side * 4.6, 0.1)),
+        ...both((side) => box(3.6, 0.2, 2.6, 23, 5.2, side * 8.6, 0.3)),
+      ] : []),
+      ...(level >= 3 ? [new THREE.TubeGeometry(halo, 40, 0.36, 8), tube([5, 12.8, 0], [6.4, 8.6, 0], 0.32)] : []),
+      ...(level >= 4 ? [wing(3, 10, -14, 9.4, 0.25), ...both((side) => box(6, 3.4, 0.2, -11, 3.6, side * 7.4, -0.1))] : []),
       // Fond plat, cockpit, boîte à air et entrées des pontons.
       box(33, 0.5, 15, -4, 1.7, 0),
       box(12, 0.5, 4, 15, 2.2, 0),

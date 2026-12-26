@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { CarModel, CarSetup, WheelStyle } from '../core/types';
+import type { CarModel, CarSetup, PaintFinish, WheelStyle } from '../core/types';
 import { CarBody, NOSE, Pen, TAIL, WHEEL, type Blueprint, type Face, type Pt } from './carBody';
 import { APEX, KURVE, NOCTURNE, RONIN, ROSSA, TITAN, TORO } from './carPlans';
+import { addNeon, addNumber, addWideKit, isWide, WIDER } from './kits';
 import { MONOPLACE, monoplaceParts } from './monoplace';
 
 export const CAR_MODELS: { value: CarModel; label: string }[] = [
@@ -34,28 +35,49 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   }));
 }
 
-function createMaterials(setup: CarSetup, caliper: number, matte = false) {
+/** Aspects de peinture : vernis, rugosité et métal. */
+const FINISHES: Record<PaintFinish, { clearcoat: number; roughness: number; metalness: number }> = {
+  gloss: { clearcoat: 1, roughness: 0.5, metalness: 0.15 },
+  matte: { clearcoat: 0, roughness: 0.62, metalness: 0.35 },
+  metal: { clearcoat: 1, roughness: 0.3, metalness: 0.75 },
+  pearl: { clearcoat: 1, roughness: 0.38, metalness: 0.45 },
+  chrome: { clearcoat: 1, roughness: 0.06, metalness: 1 },
+};
+
+/** Reflets changeants de la peinture nacrée. */
+function shimmer(material: THREE.MeshPhysicalMaterial, finish: PaintFinish): void {
+  // Sur la carrosserie, la carte du vernis réserve ces reflets à la peinture.
+  if (finish === 'pearl') Object.assign(material, { iridescenceMap: material.clearcoatMap, iridescence: 1, iridescenceIOR: 1.8, iridescenceThicknessRange: [260, 260] });
+}
+
+function createMaterials(setup: CarSetup, caliper: number, finish: PaintFinish = 'gloss') {
   const make = (color: number, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
-  const rims = { classic: make(0xb9bec4, 0.28, 0.9), sport: make(0x16171a, 0.32, 0.6), star: make(0xb98a2c, 0.3, 0.85) };
+  const rims = {
+    silver: () => make(0xb9bec4, 0.28, 0.9), black: () => make(0x16171a, 0.32, 0.6), gold: () => make(0xb98a2c, 0.3, 0.85),
+    white: () => make(0xf1f1ee, 0.35, 0.1), red: () => make(0xc4161c, 0.35, 0.35), body: () => make(setup.color, 0.3, 0.45),
+  };
+  const stock = { classic: 'silver', sport: 'black', star: 'gold', mesh: 'gold', turbine: 'silver' } as const;
+  const paint = new THREE.MeshPhysicalMaterial({ color: setup.color, specularIntensity: 0.35, clearcoatRoughness: 0.04, ...FINISHES[finish] });
+  shimmer(paint, finish);
   return {
-    paint: matte
-      ? make(setup.color, 0.62, 0.35)
-      : new THREE.MeshPhysicalMaterial({ color: setup.color, roughness: 0.5, metalness: 0.15, specularIntensity: 0.35, clearcoat: 1, clearcoatRoughness: 0.04 }),
-    accent: new THREE.MeshPhysicalMaterial({ color: accentOf(setup.color), roughness: 0.45, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 }),
+    paint,
+    accent: new THREE.MeshPhysicalMaterial({ color: accentOf(setup), roughness: 0.45, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 }),
     black: make(0x101114, 0.45, 0.2),
     under: make(0x08080a, 0.95, 0, { side: THREE.DoubleSide }),
     rubber: make(0x141416, 0.88),
-    rim: rims[setup.wheels],
+    rim: rims[setup.rim ?? stock[setup.wheels]](),
     steel: make(0x8d9298, 0.35, 0.85),
-    caliper: make(caliper, 0.4, 0.1),
+    caliper: make(setup.caliper ?? caliper, 0.4, 0.1),
     tail: make(0xff2018, 0.3, 0, { emissive: 0xff1208, emissiveIntensity: 1.6 }),
   };
 }
 type Materials = ReturnType<typeof createMaterials>;
 type Parts = Record<Exclude<keyof Materials, 'under' | 'rubber' | 'rim' | 'caliper'>, THREE.BufferGeometry[]>;
 
-const accentOf = (color: number): string => {
+/** Couleur choisie pour la décoration, sinon celle qui se voit le mieux sur la peinture. */
+const accentOf = ({ color, accent }: CarSetup): string => {
+  if (accent !== undefined) return `#${accent.toString(16).padStart(6, '0')}`;
   const { r, g, b } = new THREE.Color(color).convertLinearToSRGB();
   return 0.3 * r + 0.59 * g + 0.11 * b > 0.6 ? '#15171b' : '#f4f4f2';
 };
@@ -68,6 +90,8 @@ function paintLivery(pen: Pen, livery: CarSetup['livery'], [front, rear]: Bluepr
     band(12, 28.1, 5.05, 6.1);
     pen.fill('accent', [[rear + 5, -0.1], [front - 5, -0.1], [front - 5, 1.1], [rear + 5, 1.9]], 0);
   }
+  if (livery === 'flames') paintFlames(pen);
+  if (livery === 'camo') paintCamo(pen, [-28, 0], [28, 6], [3.4, 0.42], 60);
   if (livery === 'racing') {
     band(-28, 28, 5.72, 6.1);
     for (const x of [-3, 4]) pen.fill('accent', [[x - 1.2, -0.1], [x + 1.4, -0.1], [x + 4.6, 4.1], [x + 2, 4.1]], 0);
@@ -75,17 +99,51 @@ function paintLivery(pen: Pen, livery: CarSetup['livery'], [front, rear]: Bluepr
   }
 }
 
+/** Hasard qui donne toujours le même dessin. */
+function dice(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+/** Taches de camouflage, dans le repère de la pièce peinte. */
+function paintCamo(pen: Pen, [x0, y0]: Pt, [x1, y1]: Pt, size: Pt, count: number): void {
+  const random = dice(11);
+  for (let i = 0; i < count; i++) {
+    const [x, y] = [x0 + (x1 - x0) * random(), y0 + (y1 - y0) * random()];
+    const spots = Array.from({ length: 9 }, (_, k): Pt => {
+      const [a, r] = [(k / 9) * Math.PI * 2, 0.45 + 0.75 * random()];
+      return [x + Math.cos(a) * size[0] * r, y + Math.sin(a) * size[1] * r];
+    });
+    pen.fill(i % 3 === 2 ? 'matte' : 'accent', spots, 1);
+  }
+}
+
+/** Langues de feu qui partent du museau. */
+function paintFlames(pen: Pen): void {
+  const random = dice(5);
+  const line: Pt[] = [[28.2, -0.2]];
+  const tongues = 9;
+  for (let i = 0; i < tongues; i++) {
+    const r = (6.2 * (i + 0.5)) / tongues;
+    line.push([19 - random() * 2, r - 0.34], [9 - random() * 8, r - 0.02 + random() * 0.2], [15, r + 0.16]);
+  }
+  pen.fill('accent', [...line, [28.2, 6.3]], 0.9);
+}
+
 /** Suite de la décoration sur le toit, par-dessus sa couleur noire. */
 function paintRoof(pen: Pen, livery: CarSetup['livery'], [from, to]: Pt): void {
-  const band = { none: null, stripes: [5.5, 5.86], bicolor: [5.02, 6.1], racing: [5.72, 6.1] }[livery];
+  const band = { none: null, stripes: [5.5, 5.86], bicolor: [5.02, 6.1], racing: [5.72, 6.1], flames: null, camo: null }[livery];
   if (band) pen.fill('accent', [[from, band[0]], [to, band[0]], [to, band[1]], [from, band[1]]], 0);
 }
 
-function painted(size: Pt, from: Pt, to: Pt, setup: CarSetup, detail: number, matte: boolean, paint: (pen: Pen) => void): THREE.Material {
-  const pen = new Pen(size.map((v) => v * (detail < 1 ? 0.5 : 1)) as Pt, from, to, `#${new THREE.Color(setup.color).getHexString()}`, accentOf(setup.color), detail < 1 ? 0.5 : 1);
-  if (matte) pen.makeMatte();
+function painted(size: Pt, from: Pt, to: Pt, setup: CarSetup, detail: number, finish: PaintFinish, paint: (pen: Pen) => void): THREE.Material {
+  const pen = new Pen(size.map((v) => v * (detail < 1 ? 0.5 : 1)) as Pt, from, to, `#${new THREE.Color(setup.color).getHexString()}`, accentOf(setup), detail < 1 ? 0.5 : 1);
+  if (finish === 'pearl') pen.dull();
+  if (finish !== 'gloss') pen.setPaint(FINISHES[finish]);
   paint(pen);
-  return pen.material();
+  const material = pen.material();
+  shimmer(material, finish);
+  return material;
 }
 
 /** Bâton effilé, du moyeu (r0) au bord de la jante (r1), qui avance vers l'extérieur. */
@@ -117,6 +175,12 @@ function wheel(style: WheelStyle, width: number, m: Materials, detail: number): 
     for (let i = 0; i < 5; i++) for (const side of [-1, 1]) rim.push(spoke((i / 5) * turn + side * 0.2, side * 0.18, [0.4, 0.62, face - 0.55], [3.25, 0.3, face]));
   } else if (style === 'classic') {
     for (let i = 0; i < 5; i++) rim.push(spoke((i / 5) * turn, 0, [0.4, 1.15, face - 0.4], [3.25, 0.95, face]));
+  } else if (style === 'mesh') {
+    // Nid d'abeille : deux nappes de bâtons fins qui se croisent, et un rebord vissé.
+    for (let i = 0; i < 14; i++) for (const side of [-1, 1]) rim.push(spoke((i / 14) * turn, side * 0.72, [0.5, 0.22, face - 0.5], [3.1, 0.16, face - 0.1]));
+    for (let i = 0; i < 20; i++) rim.push(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 6).rotateX(Math.PI / 2).translate(Math.sin((i / 20) * turn) * 3.2, Math.cos((i / 20) * turn) * 3.2, face - 0.02));
+  } else if (style === 'turbine') {
+    for (let i = 0; i < 16; i++) rim.push(spoke((i / 16) * turn, 1.05, [0.5, 0.36, face - 0.45], [3.2, 0.62, face]));
   } else {
     for (let i = 0; i < 5; i++) {
       rim.push(spoke((i / 5) * turn, 0, [0.4, 1.5, face - 0.2], [3.25, 0.34, face]));
@@ -191,17 +255,19 @@ function addDetails(body: CarBody, { details, axles }: Blueprint, parts: Parts):
   );
 }
 
-function addKit(kit: CarSetup['kit'], body: CarBody, { axles, details }: Blueprint, parts: Parts): void {
+function addKit(kit: CarSetup['kit'], body: CarBody, plan: Blueprint, parts: Parts): void {
+  const { axles, details } = plan;
   if (kit === 'none') return;
-  const race = kit === 'race';
+  const race = kit === 'race' || kit === 'extreme';
   parts.black.push(blade(body, 1, 1.7, race ? 2.2 : 1.1, 5, race ? 1.4 : 0.6));
   const middle = (axles[0] + axles[1]) / 2;
   const sill = body.at(middle, 0);
-  parts.black.push(...bothSides((side) => box(axles[0] - axles[1] - 10.4, 0.45, 2.4, middle, 1.6, side * (sill.z + (race ? 0.6 : 0.1)))));
+  addWideKit(kit, body, plan, parts);
+  if (!isWide(kit)) parts.black.push(...bothSides((side) => box(axles[0] - axles[1] - 10.4, 0.45, 2.4, middle, 1.6, side * (sill.z + (race ? 0.6 : 0.1)))));
   if (!race) return;
   // Ailettes avant, dérives de bas de caisse et prise d'air de toit.
   for (const y of [4, 5.6]) parts.black.push(...bothSides((side) => box(3.4, 0.2, 1.6, 24.4, y, side * (body.at(24, 1).z + 0.3), 0.24)));
-  parts.black.push(...bothSides((side) => box(3, 1.8, 0.25, axles[1] + 6.8, 2.5, side * (sill.z + 1.5))));
+  if (!isWide(kit)) parts.black.push(...bothSides((side) => box(3, 1.8, 0.25, axles[1] + 6.8, 2.5, side * (sill.z + 1.5))));
   const x = (details.roof[0] + details.roof[1]) / 2;
   const top = body.at(x, 6).y;
   parts.paint.push(new THREE.CylinderGeometry(1.1, 1.8, 7, 20, 1).rotateZ(Math.PI / 2).scale(1, 0.7, 1.4).translate(x, top - 0.1, 0));
@@ -219,6 +285,16 @@ function aerofoil(chord: number, span: number, x: number, y: number, tilt: numbe
 
 function addWing(setup: CarSetup, body: CarBody, parts: Parts): void {
   const deck = body.at(TAIL + 3, 6);
+  if (setup.spoiler === 'duck') {
+    // Béquet relevé, dans le prolongement du coffre.
+    parts.paint.push(aerofoil(5.4, 16.6, TAIL + 1.9, deck.y + 0.35, -0.38));
+  }
+  if (setup.spoiler === 'double') {
+    // Deux plans l'un sur l'autre, entre de hautes dérives.
+    for (const [y, x, chord] of [[4.4, 0.4, 5.6], [7.4, -0.6, 4.4]]) parts.black.push(aerofoil(chord, 24, TAIL + x, deck.y + y, -0.2));
+    parts.paint.push(...bothSides((side) => box(7.6, 5.6, 0.28, TAIL - 0.2, deck.y + 5.6, side * 12)));
+    parts.black.push(...bothSides((side) => box(2.2, 5, 0.4, TAIL + 1.4, deck.y + 2.2, side * 5.4, 0.12)));
+  }
   if (setup.spoiler === 'small') {
     parts.paint.push(aerofoil(4, 19, TAIL + 1.8, deck.y + 1.5, -0.2));
     parts.black.push(...bothSides((side) => box(1.8, 1.6, 0.35, TAIL + 2.4, deck.y + 0.6, side * 6)));
@@ -289,12 +365,14 @@ function addWheels(car: THREE.Group, setup: CarSetup, m: Materials, detail: numb
 }
 
 function createMonoplace(setup: CarSetup, detail: number): THREE.Group {
-  const m = createMaterials(setup, 0x202226);
+  const m = createMaterials(setup, 0x202226, setup.finish);
   const car = new THREE.Group();
-  for (const [name, list] of Object.entries(monoplaceParts(setup.livery)) as [keyof Parts, THREE.BufferGeometry[]][]) car.add(new THREE.Mesh(merge(list), m[name]));
+  for (const [name, list] of Object.entries(monoplaceParts(setup.livery, setup.kit)) as [keyof Parts, THREE.BufferGeometry[]][]) car.add(new THREE.Mesh(merge(list), m[name]));
   car.userData.exhausts = MONOPLACE.exhausts.map((e) => e.clone());
   const axle = (i: 0 | 1): Axle => [MONOPLACE.axles[i], MONOPLACE.tracks[i], MONOPLACE.widths[i]];
   addWheels(car, setup, m, detail, axle(0), axle(1));
+  addNumber(car, setup.number, null);
+  addNeon(car, setup.neon);
   return car;
 }
 
@@ -304,14 +382,14 @@ function createMonoplace(setup: CarSetup, detail: number): THREE.Group {
  */
 export function createCar(setup: CarSetup, detail = 1): THREE.Group {
   if (setup.model === 'monoplace') return createMonoplace(setup, detail);
-  if (setup.model === 'nocturne') setup = { ...setup, color: MATTE_BLACK, livery: 'none', spoiler: 'none', kit: 'none' };
+  if (setup.model === 'nocturne') setup = { ...setup, color: MATTE_BLACK, livery: 'none', spoiler: 'none' };
   const plan = PLANS[setup.model as keyof typeof PLANS];
-  const matte = plan.matte ?? false;
+  const finish = plan.matte ? 'matte' : (setup.finish ?? 'gloss');
   const body = new CarBody(plan);
-  const m = createMaterials(setup, plan.details.caliper, matte);
+  const m = createMaterials(setup, plan.details.caliper, finish);
   const car = new THREE.Group();
 
-  const skin = painted([2048, 1024], [TAIL, 0], [NOSE, plan.rails.length - 1], setup, detail, matte, (pen) => {
+  const skin = painted([2048, 1024], [TAIL, 0], [NOSE, plan.rails.length - 1], setup, detail, finish, (pen) => {
     paintLivery(pen, setup.livery, plan.axles);
     plan.paint(pen);
     paintRoof(pen, setup.livery, plan.details.roof);
@@ -319,7 +397,11 @@ export function createCar(setup: CarSetup, detail = 1): THREE.Group {
   car.add(new THREE.Mesh(body.skin(detail), skin));
   for (const facing of [1, -1] as const) {
     const face: Face = facing === 1 ? plan.front : plan.rear;
-    const material = painted([1024, 512], [0, face.bottom], [body.halfWidth(facing), body.faceTop(facing)], setup, detail, matte, (pen) => face.paint(pen));
+    const material = painted([1024, 512], [0, face.bottom], [body.halfWidth(facing), body.faceTop(facing)], setup, detail, finish, (pen) => {
+      if (setup.livery === 'flames' && facing === 1) pen.fill('accent', [[-1, -1], [20, -1], [20, 20], [-1, 20]], 0);
+      if (setup.livery === 'camo') paintCamo(pen, [0, face.bottom], [body.halfWidth(facing), body.faceTop(facing)], [1.8, 1.1], 16);
+      face.paint(pen);
+    });
     car.add(new THREE.Mesh(body.face(facing, detail), material));
   }
   car.add(new THREE.Mesh(body.under(), m.under));
@@ -340,7 +422,9 @@ export function createCar(setup: CarSetup, detail = 1): THREE.Group {
   });
 
   const [front, rear] = plan.axles;
-  const offset = (x: number, width: number) => body.at(x, 1).z - width / 2 - 0.3;
+  const offset = (x: number, width: number) => body.at(x, 1).z - width / 2 - 0.3 + (isWide(setup.kit) ? WIDER : 0);
   addWheels(car, setup, m, detail, [front, offset(front, 3.2), 3.2], [rear, offset(rear, 4), 4]);
+  addNumber(car, setup.number, body);
+  addNeon(car, setup.neon);
   return car;
 }

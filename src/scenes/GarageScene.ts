@@ -1,20 +1,26 @@
 import Phaser from 'phaser';
 import { computeStats, MAX_UPGRADE_LEVEL } from '../core/car';
-import { buyCar, buyUpgrade, CAR_PRICES, COLORS, FIXED_LOOKS, ownsCar, setAppearance, upgradePrice } from '../core/garage';
-import { isUnlocked, REWARDS, TRACK_REWARDS, type Reward } from '../core/rewards';
+import { buyCar, buyUpgrade, CAR_PRICES, COLORS, FIXED_LOOKS, ownsCar, setAppearance, upgradePrice, type Look } from '../core/garage';
+import { canUse, REWARDS, TRACK_REWARDS, type Reward } from '../core/rewards';
 import { TRACKS } from '../core/track';
 import { loadSave, writeSave } from '../core/save';
-import type { BodyKit, CarModel, CarSetup, Livery, SaveData, SpoilerStyle, UpgradeKind, WheelStyle } from '../core/types';
+import type { BodyKit, CarModel, CarSetup, Livery, PaintFinish, RimColor, SaveData, SpoilerStyle, UpgradeKind, WheelStyle } from '../core/types';
 import { CAR_MODELS } from '../three/cars';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { textButton } from '../ui/textButton';
 
 const MODELS = Object.fromEntries(CAR_MODELS.map((m) => [m.value, m.label])) as Record<CarModel, string>;
-const WHEELS: Record<WheelStyle, string> = { classic: 'Classiques', sport: 'Sport', star: 'Étoile' };
-const SPOILERS: Record<SpoilerStyle, string> = { none: 'Aucun', small: 'Petit', large: 'Grand' };
-const LIVERIES: Record<Livery, string> = { none: 'Aucune', stripes: 'Bandes', bicolor: 'Bicolore', racing: 'Course' };
-const KITS: Record<BodyKit, string> = { none: 'Aucun', street: 'Route', race: 'Course' };
+const WHEELS: Record<WheelStyle, string> = { classic: 'Classiques', sport: 'Sport', star: 'Étoile', mesh: 'Nid d’abeille', turbine: 'Turbine' };
+const SPOILERS: Record<SpoilerStyle, string> = { none: 'Aucun', duck: 'Béquet', small: 'Petit', large: 'Grand', double: 'Biplan' };
+const LIVERIES: Record<Livery, string> = { none: 'Aucune', stripes: 'Bandes', bicolor: 'Bicolore', racing: 'Course', flames: 'Flammes', camo: 'Camouflage' };
+const KITS: Record<BodyKit, string> = { none: 'Aucun', street: 'Route', race: 'Course', wide: 'Ailes larges', extreme: 'Extrême' };
+const FINISHES: Record<PaintFinish, string> = { gloss: 'Brillante', matte: 'Mate', metal: 'Métallisée', pearl: 'Nacrée', chrome: 'Chrome' };
+const RIMS: Record<RimColor | 'stock', string> = { stock: 'Origine', silver: 'Argent', black: 'Noir', gold: 'Or', white: 'Blanc', red: 'Rouge', body: 'Carrosserie' };
+/** Teintes des détails : décoration, étriers et éclairage. */
+const TINTS = [0xffffff, 0x15171b, 0xe5202b, 0xff7a00, 0xffd400, 0x22c55e, 0x00d5ff, 0x2962ff, 0xa53dff, 0xff3fa4];
+const TABS = { car: 'Voiture', body: 'Carrosserie', paint: 'Peinture', details: 'Roues et détails', engine: 'Moteur' };
+const [LEFT, RIGHT] = [640, 1244];
 const PAINTS = [...COLORS, ...REWARDS.flatMap((r) => (r.kind === 'color' ? [{ value: r.value, label: r.label }] : []))];
 const UPGRADES: Record<UpgradeKind, string> = { engine: 'Moteur', tires: 'Pneus', brakes: 'Freins' };
 
@@ -25,6 +31,9 @@ export class GarageScene extends Phaser.Scene {
   /** Voiture regardée sans la posséder. */
   private preview: CarModel | null = null;
   private hint!: Phaser.GameObjects.Text;
+  private tab: keyof typeof TABS = 'car';
+  /** Hauteur où se pose le prochain réglage. */
+  private y = 0;
 
   constructor() {
     super('garage');
@@ -67,38 +76,100 @@ export class GarageScene extends Phaser.Scene {
     const stats = computeStats(setup);
     this.label(60, 530, `Vitesse ${Math.round(stats.maxSpeed * 0.45)} km/h     Adhérence ${Math.round(stats.grip * 100)} %`, 22);
 
-    const change = (c: Parameters<typeof setAppearance>[1]) => this.apply(setAppearance(this.save, c));
-    this.choices(640, 95, 'Modèle', MODELS, setup.model, (model) => {
-      if (ownsCar(this.save, model)) return change({ model });
-      this.preview = model;
-      this.draw();
-    });
+    const change = (c: Partial<Look>) => this.apply(setAppearance(this.save, c));
     this.sale(money);
-    this.label(640, 182, fixed('color') ? 'Couleur : noir mat uniquement' : 'Couleur', 20);
-    if (!fixed('color')) PAINTS.forEach(({ value }, i) => {
-      const locked = !isUnlocked(this.save, 'color', value);
-      const swatch = this.add.circle(658 + i * 52, 230, 19, value, locked ? 0.3 : 1).setInteractive({ useHandCursor: !locked });
-      swatch.setStrokeStyle(4, 0xffffff, value === setup.color ? 1 : 0.15);
-      if (locked) this.explain(swatch, 'color', value);
-      else swatch.on('pointerup', () => change({ color: value }));
-    });
-    this.choices(640, 266, 'Jantes', WHEELS, setup.wheels, (wheels) => change({ wheels }));
-    if (!fixed('spoiler')) this.choices(970, 266, 'Aileron', SPOILERS, setup.spoiler, (spoiler) => change({ spoiler }));
-    if (!fixed('livery')) this.choices(640, 353, 'Livrée', LIVERIES, setup.livery, (livery) => change({ livery }), 'livery');
-    if (!fixed('kit')) this.choices(1018, 353, 'Kit', KITS, setup.kit, (kit) => change({ kit }), 'kit');
+    this.y = 96;
+    this.tabs();
+    if (this.tab === 'car') {
+      this.choices('Modèle', MODELS, setup.model, (model) => {
+        if (ownsCar(this.save, model)) return change({ model });
+        this.preview = model;
+        this.draw();
+      });
+      this.label(LEFT, this.y, 'Numéro de course', 20);
+      const number = setup.number ?? 0;
+      const pick = (n: number) => change({ number: (n + 100) % 100 || undefined });
+      [[-10, '−10'], [-1, '−'], [1, '+'], [10, '+10']].forEach(([step, text], i) => {
+        textButton(this, [LEFT + 36, LEFT + 110, LEFT + 250, LEFT + 324][i], this.y + 54, text as string, () => pick(number + (step as number))).setFontSize(22).setPadding(16, 8);
+      });
+      this.label(LEFT + 180, this.y + 54, number ? String(number) : '–', 30).setOrigin(0.5);
+      this.y += 110;
+      textButton(this, LEFT, this.y + 24, 'Tenue au hasard', () => this.shuffle()).setOrigin(0, 0.5).setFontSize(22).setPadding(18, 10);
+    }
+    if (this.tab === 'body') {
+      this.choices('Kit carrosserie', KITS, setup.kit, (kit) => change({ kit }), 'kit');
+      if (!fixed('spoiler')) this.choices('Aileron', SPOILERS, setup.spoiler, (spoiler) => change({ spoiler }));
+    }
+    if (this.tab === 'paint') {
+      if (fixed('color')) this.label(LEFT, this.y, 'Cette voiture reste en noir mat.', 20);
+      else {
+        this.label(LEFT, this.y, 'Couleur', 20);
+        PAINTS.forEach(({ value }, i) => {
+          const locked = !canUse(this.save, 'color', value);
+          const swatch = this.swatch(i, value, value === setup.color, locked);
+          if (locked) this.explain(swatch, 'color', value);
+          else swatch.on('pointerup', () => change({ color: value }));
+        });
+        this.y += 50 + 50 * Math.ceil(PAINTS.length / 11);
+      }
+      if (!fixed('finish')) this.choices('Finition', FINISHES, setup.finish ?? 'gloss', (finish) => change({ finish }));
+      if (!fixed('livery')) this.choices('Décoration', LIVERIES, setup.livery, (livery) => change({ livery }), 'livery');
+      if (!fixed('accent')) this.tints('Couleur de la décoration', 'Auto', setup.accent, (accent) => change({ accent }));
+    }
+    if (this.tab === 'details') {
+      this.choices('Jantes', WHEELS, setup.wheels, (wheels) => change({ wheels }));
+      this.choices('Couleur des jantes', RIMS, setup.rim ?? 'stock', (rim) => change({ rim: rim === 'stock' ? undefined : rim }));
+      this.tints('Étriers de frein', 'Origine', setup.caliper, (caliper) => change({ caliper }));
+      this.tints('Éclairage sous la voiture', 'Aucun', setup.neon, (neon) => change({ neon }));
+    }
+    if (this.tab === 'engine') this.upgrades(setup, money);
+    textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
+  }
 
-    this.label(640, 445, 'Améliorations', 20);
+  private upgrades(setup: CarSetup, money: number): void {
     (Object.keys(UPGRADES) as UpgradeKind[]).forEach((kind, i) => {
-      const y = 502 + i * 54;
+      const y = this.y + 26 + i * 64;
       const level = setup.upgrades[kind];
-      this.label(640, y - 14, UPGRADES[kind], 24);
+      this.label(LEFT, y - 14, UPGRADES[kind], 24);
       for (let n = 0; n < MAX_UPGRADE_LEVEL; n++) this.add.rectangle(790 + n * 46, y, 38, 14, n < level ? 0xe5383b : 0x6b7583);
       const price = upgradePrice(kind, level);
       if (price === null) this.label(960, y - 13, 'Au maximum', 22);
       else if (price > money) this.label(960, y - 13, `${price} crédits`, 22).setAlpha(0.5);
       else textButton(this, 1060, y, `Acheter, ${price}`, () => this.apply(buyUpgrade(this.save, kind))).setFontSize(22).setPadding(18, 8);
     });
-    textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
+  }
+
+  private tabs(): void {
+    let x = LEFT;
+    for (const [value, label] of Object.entries(TABS) as [keyof typeof TABS, string][]) {
+      const button = textButton(this, x, this.y + 22, label, () => {
+        this.tab = value;
+        this.draw();
+      }).setOrigin(0, 0.5).setFontSize(20).setPadding(12, 10);
+      if (value === this.tab) button.setBackgroundColor('#e5383b').disableInteractive();
+      x += button.width + 6;
+    }
+    this.y += 72;
+  }
+
+  /** Tire une apparence complète parmi ce que le joueur peut utiliser. */
+  private shuffle(): void {
+    const one = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+    const keys = <T extends string>(options: Record<T, string>) => Object.keys(options) as T[];
+    const rim = one(keys(RIMS));
+    this.apply(setAppearance(this.save, {
+      color: one(PAINTS.filter(({ value }) => canUse(this.save, 'color', value))).value,
+      finish: one(keys(FINISHES)),
+      livery: one(keys(LIVERIES).filter((value) => canUse(this.save, 'livery', value))),
+      kit: one(keys(KITS).filter((value) => canUse(this.save, 'kit', value))),
+      accent: one([undefined, ...TINTS]),
+      wheels: one(keys(WHEELS)),
+      spoiler: one(keys(SPOILERS)),
+      rim: rim === 'stock' ? undefined : rim,
+      caliper: one(TINTS),
+      neon: one([undefined, ...TINTS]),
+      number: 1 + Math.floor(Math.random() * 99),
+    }));
   }
 
   /** Prix de la voiture regardée, avec l'achat si les crédits suffisent. */
@@ -114,18 +185,40 @@ export class GarageScene extends Phaser.Scene {
     return this.add.text(x, y, text, { fontFamily: 'sans-serif', fontSize: `${size}px`, color: '#ffffff' });
   }
 
-  private choices<T extends string>(left: number, y: number, title: string, options: Record<T, string>, current: T, onPick: (value: T) => void, reward?: 'livery' | 'kit'): void {
-    this.label(left, y, title, 20);
-    let x = left;
+  /** Pastille de couleur, à sa place sur des rangées de onze. */
+  private swatch(i: number, color: number, chosen: boolean, locked = false): Phaser.GameObjects.Arc {
+    const swatch = this.add.circle(LEFT + 20 + (i % 11) * 52, this.y + 52 + Math.floor(i / 11) * 50, 19, color, locked ? 0.3 : 1);
+    return swatch.setStrokeStyle(4, 0xffffff, chosen ? 1 : 0.15).setInteractive({ useHandCursor: !locked });
+  }
+
+  /** Rangée de teintes, avec un premier bouton pour revenir à l'origine. */
+  private tints(title: string, none: string, current: number | undefined, onPick: (value: number | undefined) => void): void {
+    this.label(LEFT, this.y, title, 20);
+    TINTS.forEach((value, i) => this.swatch(i, value, value === current).on('pointerup', () => onPick(value)));
+    const button = textButton(this, RIGHT, this.y + 8, none, () => onPick(undefined)).setOrigin(1, 0.5).setFontSize(18).setPadding(10, 6);
+    if (current === undefined) button.setColor('#14171c').setBackgroundColor('#ffffff').disableInteractive();
+    this.y += 90;
+  }
+
+  /** Boutons au choix, qui passent à la ligne au bord de l'écran. */
+  private choices<T extends string>(title: string, options: Record<T, string>, current: T, onPick: (value: T) => void, reward?: 'livery' | 'kit'): void {
+    this.label(LEFT, this.y, title, 20);
+    let x = LEFT;
+    this.y += 50;
     (Object.keys(options) as T[]).forEach((value) => {
-      const button = textButton(this, x, y + 49, options[value], () => onPick(value)).setFontSize(title === 'Modèle' ? 16 : 18).setPadding(title === 'Modèle' ? 7 : 10, 7).setOrigin(0, 0.5);
-      x += button.width + (title === 'Modèle' ? 5 : 8);
+      const button = textButton(this, x, this.y, options[value], () => onPick(value)).setFontSize(20).setPadding(13, 8).setOrigin(0, 0.5);
+      if (x + button.width > RIGHT) {
+        this.y += 48;
+        button.setPosition(LEFT, this.y);
+      }
+      x = button.x + button.width + 8;
       if (value === current) button.setColor('#14171c').setBackgroundColor('#ffffff').disableInteractive();
-      else if (reward && !isUnlocked(this.save, reward, value as Reward['value'])) {
+      else if (reward && !canUse(this.save, reward, value as Reward['value'])) {
         button.off('pointerup').off('pointerover').off('pointerout').setAlpha(0.4);
         this.explain(button, reward, value as Reward['value']);
       }
     });
+    this.y += 38;
   }
 
   /** Au survol ou au clic d'un élément verrouillé, dit comment le gagner. */
