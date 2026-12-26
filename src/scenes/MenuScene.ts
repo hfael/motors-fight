@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { formatTime } from '../core/race';
 import { loadSave } from '../core/save';
 import { TRACKS } from '../core/track';
+import { reloadIfStale } from '../ui/freshVersion';
 import { textButton } from '../ui/textButton';
 
 export class MenuScene extends Phaser.Scene {
@@ -23,6 +24,7 @@ export class MenuScene extends Phaser.Scene {
       this.scene.start('duo', { code });
       return;
     }
+    void reloadIfStale();
     if (this.textures.exists('menu-background')) {
       this.add.image(640, 360, 'menu-background').setDisplaySize(1280, 720);
       this.add.rectangle(640, 360, 1280, 720, 0x10151c, 0.62);

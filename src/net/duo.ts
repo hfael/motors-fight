@@ -2,7 +2,12 @@ import { Peer, type DataConnection } from 'peerjs';
 import { MAX_UPGRADE_LEVEL } from '../core/car';
 import type { CarSetup, CarState } from '../core/types';
 
-export type DuoCarState = CarState & { id: string; progress: number };
+export type DuoCarState = CarState & {
+  id: string;
+  progress: number;
+  /** Changement de pneus : 0 pas encore, 1 terminé. */
+  pit: number;
+};
 export type DuoStanding = { id: string; timeMs: number };
 
 export type DuoMessage =
@@ -24,7 +29,7 @@ export interface DuoLink {
 
 const TIMEOUT_MS = 15_000;
 const CLOSE_MESSAGE = '{"type":"disconnect"}';
-const PREFIX = 'motors-fight-duo-v5-';
+const PREFIX = 'motors-fight-duo-v6-';
 const CODE = /^[a-f0-9]{12}$/;
 const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
 const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';
@@ -49,7 +54,8 @@ function validSetup(value: unknown): boolean {
 
 function validCar(value: unknown): value is DuoCarState {
   return record(value) && identifier(value.id) && finite(value.x) && finite(value.y) &&
-    finite(value.heading) && finite(value.vx) && finite(value.vy) && finite(value.progress);
+    finite(value.heading) && finite(value.vx) && finite(value.vy) && finite(value.progress) &&
+    finite(value.pit) && value.pit >= 0 && value.pit <= 1;
 }
 
 function validStanding(value: unknown): value is DuoStanding {

@@ -48,7 +48,7 @@ async function host() {
 describe('liaison duo', () => {
   it('donne un code et accepte un seul invité', async () => {
     const { peer, code, link } = await host();
-    expect(peer.id).toBe('motors-fight-duo-v5-' + code);
+    expect(peer.id).toBe('motors-fight-duo-v6-' + code);
     const first = new MockConnection();
     const second = new MockConnection();
     const opened = vi.fn();
@@ -79,7 +79,7 @@ describe('liaison duo', () => {
     peer.emit('open');
     await Promise.resolve();
     expect(resolved).not.toHaveBeenCalled();
-    expect(peer.connect).toHaveBeenCalledWith('motors-fight-duo-v5-abcdef123456', {
+    expect(peer.connect).toHaveBeenCalledWith('motors-fight-duo-v6-abcdef123456', {
       serialization: 'raw', reliable: true,
     });
     peer.outgoing.ready();
@@ -115,7 +115,7 @@ describe('liaison duo', () => {
     peer.outgoing.ready();
     const hello = { type: 'hello', setup: DEFAULT_SETUP };
     const hello3D = { type: 'hello', setup: { ...DEFAULT_SETUP, model: 'toro' } };
-    const car = { id: 'guest', x: 1, y: 2, heading: 0, vx: 0, vy: 0, progress: -0.02 };
+    const car = { id: 'guest', x: 1, y: 2, heading: 0, vx: 0, vy: 0, progress: -0.02, pit: 0.5 };
     const state = { type: 'state', cars: [car] };
     peer.outgoing.emit('data', JSON.stringify(hello));
     const link = await joining;

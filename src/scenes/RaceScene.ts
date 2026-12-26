@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { aiInput } from '../core/ai';
+import { aiInput, pitInput, pitReach } from '../core/ai';
 import { keepInside } from '../core/barriers';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { ENGINES } from '../core/engines';
@@ -7,11 +7,13 @@ import { Gearbox } from '../core/gearbox';
 import { raceReward } from '../core/garage';
 import { unlockRewards } from '../core/rewards';
 import { stepCar } from '../core/physics';
+import { fromStart } from '../core/pits';
+import { limitPitSpeed, newPitStop, PENALTY_MS, pitZone, servePit, SERVICE_MS, serviceProgress, type PitStop } from '../core/pitStop';
 import { advance, formatTime, lapMessage, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
 import { slopeAt } from '../core/terrain';
-import { nearestOnTrack, pointAlong, TRACKS } from '../core/track';
+import { nearestOnTrack, pointAlong, trackLength, TRACKS } from '../core/track';
 import { duoSession, type DuoSession } from '../net/session';
 import type { DuoMessage, DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
@@ -33,6 +35,15 @@ interface Racer {
   skill: number;
   /** Dernière position reçue, prolongée à vitesse constante. */
   target: CarState | null;
+  pit: PitStop;
+  /** Ordinateur : tour de l'arrêt, emplacement, et passage en cours dans la voie des stands. */
+  pitLap: number;
+  pitBox: number;
+  pitting: boolean;
+  /** Avancement reçu du changement de pneus d'une voiture conduite sur l'autre ordinateur. */
+  remotePit: number;
+  /** Vitesse à l'image précédente, pour deviner les lâchers de gaz. */
+  lastSpeed: number;
 }
 
 const STEP = 1 / 60;
@@ -70,6 +81,7 @@ export class RaceScene extends Phaser.Scene {
   private warning!: Phaser.GameObjects.Text;
   private lapNote!: Phaser.GameObjects.Text;
   private lapNoteUntil = 0;
+  private pitNote!: Phaser.GameObjects.Text;
   private dots!: Phaser.GameObjects.Graphics;
   private box!: Gearbox;
   private meter!: ReturnType<typeof createSpeedometer>;
@@ -120,6 +132,7 @@ export class RaceScene extends Phaser.Scene {
       this.accumulator -= STEP;
       this.step();
     }
+    this.backfire(Math.min(delta / 1000, 0.1));
     this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1));
     this.updateHud();
     const { state, stats, progress } = this.racers[0];
@@ -128,6 +141,16 @@ export class RaceScene extends Phaser.Scene {
     if (progress.finishMs === null) this.audio?.setEngine(speed / stats.maxSpeed, throttle);
     this.box.update(speed / stats.maxSpeed, throttle, Math.min(delta / 1000, 0.1));
     this.meter(speed * 0.45, this.box);
+  }
+
+  /** Flammes aux échappements quand une voiture lâche les gaz ou freine à bonne allure. */
+  private backfire(dt: number): void {
+    this.racers.forEach((r, i) => {
+      const speed = Math.hypot(r.state.vx, r.state.vy);
+      const drop = (r.lastSpeed - speed) / Math.max(dt, 1e-3);
+      r.lastSpeed = speed;
+      if (speed > 170 && drop > 60 && Math.random() < dt * 9) this.view.flame(i, 0.3 + Math.random() * 0.7);
+    });
   }
 
   private step(): void {
@@ -148,8 +171,11 @@ export class RaceScene extends Phaser.Scene {
         ? { ...aiInput(this.track, r.state, r.stats, 0.4), throttle: 0.3 }
         : r.control === 'player'
           ? this.playerInput()
-          : aiInput(this.track, r.state, r.stats, r.skill);
-      r.state = stepCar(r.state, r.stats, input, distance <= this.track.roadWidth / 2, STEP, slopeAt(this.track, r.state));
+          : this.computerInput(r);
+      const { zone } = pitZone(this.track, r.state);
+      r.state = stepCar(r.state, r.stats, input, zone !== null || distance <= this.track.roadWidth / 2, STEP, slopeAt(this.track, r.state));
+      if (zone === 'limited' || zone === 'box') r.state = limitPitSpeed(r.state, STEP);
+      if (!finished) ({ stop: r.pit, car: r.state } = servePit(this.track, r.pit, r.state, this.clockMs, STEP));
     }
     this.separateCars();
     for (const [i, r] of this.racers.entries()) {
@@ -159,14 +185,38 @@ export class RaceScene extends Phaser.Scene {
       if (i === 0) this.audio?.hit(impact / 300);
       const before = r.progress;
       r.progress = advance(before, nearestOnTrack(this.track, r.state).progress, this.clockMs, this.track.laps);
+      if (before.finishMs === null && r.progress.finishMs !== null) r.progress = this.withPenalty(r);
       const note = i === 0 ? lapMessage(before, r.progress, this.track.laps) : null;
       if (note) {
-        this.lapNote.setText(note);
-        this.lapNoteUntil = this.clockMs + LAP_MESSAGE_MS;
+        this.showNote(note);
       }
     }
     if (this.duo?.open && this.stepCount++ % SEND_EVERY === 0) this.sendCars(this.duo);
     this.checkFinish();
+  }
+
+  /** L'ordinateur s'arrête une fois aux stands, au tour prévu. */
+  private computerInput(r: Racer): DriveInput {
+    const from = fromStart(this.track, nearestOnTrack(this.track, r.state).progress * trackLength(this.track));
+    const reach = pitReach(this.track);
+    if (!r.pitting && !r.pit.done && r.progress.laps + 1 >= r.pitLap && from > -reach - 250 && from < -reach) r.pitting = true;
+    if (from > reach || from < -reach - 300) r.pitting = false;
+    return r.pitting ? pitInput(this.track, r.state, r.stats, r.pitBox, r.pit.done) : aiInput(this.track, r.state, r.stats, r.skill);
+  }
+
+  /** Arrivée sans arrêt aux stands : du temps en plus. */
+  private withPenalty({ progress, pit, remotePit }: Racer): Progress {
+    if (pit.done || remotePit === 1 || progress.finishMs === null) return progress;
+    return { ...progress, finishMs: progress.finishMs + PENALTY_MS };
+  }
+
+  private pitProgress(r: Racer): number {
+    return r.control === 'remote' ? r.remotePit : serviceProgress(r.pit, this.clockMs);
+  }
+
+  private showNote(text: string): void {
+    this.lapNote.setText(text);
+    this.lapNoteUntil = this.clockMs + LAP_MESSAGE_MS;
   }
 
   private playerInput(): DriveInput {
@@ -184,6 +234,8 @@ export class RaceScene extends Phaser.Scene {
   private separateCars(): void {
     for (let i = 0; i < this.racers.length; i++) {
       for (let j = i + 1; j < this.racers.length; j++) {
+        // Devant les garages, personne ne se bloque : l'ordinateur doit pouvoir atteindre son emplacement.
+        if ([i, j].some((k) => this.racers[k].pitting || this.racers[k].pit.startMs !== null)) continue;
         const a = this.racers[i].state;
         const b = this.racers[j].state;
         const dist = Math.hypot(b.x - a.x, b.y - a.y);
@@ -195,7 +247,7 @@ export class RaceScene extends Phaser.Scene {
         const push = Math.max(0, closing) * 0.7;
         if (i === 0) this.audio?.hit(closing / 300);
         // Chaque ordinateur ne déplace que ses propres voitures.
-        const [fixedA, fixedB] = [this.racers[i].control === 'remote', this.racers[j].control === 'remote'];
+        const [fixedA, fixedB] = [i, j].map((k) => this.racers[k].control === 'remote');
         if (fixedA && fixedB) continue;
         const shareA = fixedA ? 0 : fixedB ? 1 : 0.5;
         const backA = overlap * shareA;
@@ -216,7 +268,7 @@ export class RaceScene extends Phaser.Scene {
     const level = Math.min(MAX_UPGRADE_LEVEL, levels * 0.8);
     const rivalStats = computeStats({ ...DEFAULT_SETUP, upgrades: { engine: level, tires: level, brakes: level } });
 
-    const add = (id: string, name: string, setup: CarSetup, stats: CarStats, control: Racer['control'], skill: number, slot: number): Racer => {
+    const add = (id: string, name: string, setup: CarSetup, stats: CarStats, control: Racer['control'], skill: number, slot: number, pitLap = 0): Racer => {
       const back = 50 + Math.floor(slot / 2) * 80;
       const lateral = (slot % 2 === 0 ? -1 : 1) * this.track.roadWidth * 0.2;
       const spot = pointAlong(this.track, -back);
@@ -230,13 +282,13 @@ export class RaceScene extends Phaser.Scene {
         vy: 0,
       };
       const progress = startProgress(nearestOnTrack(this.track, state).progress);
-      return { name, state, stats, progress, setup, id, control, skill, target: null };
+      return { name, state, stats, progress, setup, id, control, skill, target: null, pit: newPitStop(), pitLap, pitBox: (slot - 2) * 76 + 38, pitting: false, remotePit: 0, lastSpeed: 0 };
     };
     this.racers = [
       add(me, 'Vous', this.save.setup, computeStats(this.save.setup), 'player', 1, me === 'host' ? 2 : 3),
       ...(friend ? [add(me === 'host' ? 'guest' : 'host', 'Votre ami', friend, computeStats(friend), 'remote', 0.75, me === 'host' ? 3 : 2)] : []),
       ...rivals.map((o, i) =>
-        add(o.name, o.name, { ...DEFAULT_SETUP, model: o.model, livery: o.livery, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, me === 'guest' ? 'remote' : 'ai', o.skill, i),
+        add(o.name, o.name, { ...DEFAULT_SETUP, model: o.model, livery: o.livery, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, me === 'guest' ? 'remote' : 'ai', o.skill, i, 2 + ((i + Phaser.Math.Between(0, 2)) % 3)),
       ),
     ];
   }
@@ -250,8 +302,9 @@ export class RaceScene extends Phaser.Scene {
     const round = (v: number) => Math.round(v * 1000) / 1000;
     const cars = this.racers
       .filter((r) => r.control !== 'remote')
-      .map(({ id, state: s, progress }) => ({
-        id, x: round(s.x), y: round(s.y), heading: round(s.heading), vx: round(s.vx), vy: round(s.vy),
+      .map((r) => ({ ...r, tires: Math.floor(this.pitProgress(r) * 100) / 100 }))
+      .map(({ id, state: s, progress, tires }) => ({
+        id, pit: tires, x: round(s.x), y: round(s.y), heading: round(s.heading), vx: round(s.vx), vy: round(s.vy),
         // Arrondi vers le bas : un tour presque fini ne doit pas compter comme fini.
         progress: Math.floor(progress.total * 10000) / 10000,
       }));
@@ -263,6 +316,7 @@ export class RaceScene extends Phaser.Scene {
       const guest = this.racers.find((r) => r.id === 'guest');
       if (guest?.progress.finishMs === null) {
         guest.progress = { ...guest.progress, finishMs: Math.max(0, this.clockMs) };
+        guest.progress = this.withPenalty(guest);
       }
     }
     if (message.type === 'ranking' && this.reportedFinish) {
@@ -272,10 +326,11 @@ export class RaceScene extends Phaser.Scene {
       }
     }
     if (message.type !== 'state') return;
-    for (const { id, progress: total, ...state } of message.cars) {
+    for (const { id, progress: total, pit, ...state } of message.cars) {
       const racer = this.racers.find((r) => r.id === id && r.control === 'remote');
       if (!racer) continue;
       racer.target = state;
+      racer.remotePit = pit;
       const p = racer.progress;
       racer.progress = {
         ...p,
@@ -306,7 +361,11 @@ export class RaceScene extends Phaser.Scene {
 
   /** L'ordinateur reprend les voitures de l'ami parti, pour finir la course. */
   private friendLeft(): void {
-    for (const r of this.racers) if (r.control === 'remote') r.control = 'ai';
+    for (const r of this.racers) {
+      if (r.control !== 'remote') continue;
+      r.control = 'ai';
+      r.pit = { done: r.remotePit === 1, startMs: null };
+    }
     this.notice = "Votre ami est parti, l'ordinateur prend sa voiture";
     this.time.delayedCall(5000, () => (this.notice = ''));
   }
@@ -326,6 +385,11 @@ export class RaceScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(10);
     this.lapNoteUntil = 0;
+    this.pitNote = this.add
+      .text(698, 640, '', { ...style, fontSize: '26px', fontStyle: 'bold', align: 'center', wordWrap: { width: 620 } })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(10);
     const map = this.add.graphics().setScrollFactor(0).setDepth(10);
     map.fillStyle(0x14171c, 0.6).fillRoundedRect(MAP.x - 14, MAP.y - 14, MAP.width + 28, MAP.height + 28, 8);
     map.lineStyle(5, 0xdfe3e8).strokePoints(this.track.centerline.map((p) => this.toMap(p)), true, true);
@@ -352,7 +416,9 @@ export class RaceScene extends Phaser.Scene {
       `Position ${position}/${this.racers.length}`,
       `Tour ${lap}/${this.track.laps}`,
       formatTime(time),
+      this.racers[0].pit.done ? 'Arrêt aux stands fait' : 'Arrêt aux stands à faire',
     ]);
+    this.pitNote.setText(this.over || progress.finishMs !== null ? '' : this.pitMessage());
     if (this.clockMs < 0) this.message.setText(String(Math.ceil(-this.clockMs / 1000)));
     else this.message.setText(this.clockMs < 800 ? 'Partez !' : '');
     const offCourse = progress.offCourse && !this.over;
@@ -366,6 +432,20 @@ export class RaceScene extends Phaser.Scene {
       const p = this.toMap(r.state);
       this.dots.fillStyle(0xffffff).fillCircle(p.x, p.y, 7).fillStyle(r.setup.color).fillCircle(p.x, p.y, 5);
     }
+  }
+
+  /** Consigne pendant un passage aux stands, ou rappel quand il ne reste plus beaucoup de tours. */
+  private pitMessage(): string {
+    const { pit, state, progress } = this.racers[0];
+    if (pit.startMs !== null) return `Changement de pneus : ${(((1 - serviceProgress(pit, this.clockMs)) * SERVICE_MS) / 1000).toFixed(1)} s`;
+    const { zone } = pitZone(this.track, state);
+    if (pit.done) return zone === 'box' || zone === 'limited' ? 'Pneus neufs, repartez !' : '';
+    if (zone === 'box') return 'Freinez jusqu’à l’arrêt';
+    if (zone === 'limited') return 'Arrêtez-vous dans un cadre jaune, devant un garage';
+    if (zone === 'lane') return 'Entrée des stands';
+    if (this.clockMs > 1500 && this.clockMs < 9000) return 'Un arrêt aux stands obligatoire, au tour de votre choix';
+    if (progress.laps === this.track.laps - 1) return `Dernier tour : sans arrêt aux stands, ${PENALTY_MS / 1000} s de pénalité`;
+    return '';
   }
 
   private checkFinish(): void {
@@ -394,7 +474,16 @@ export class RaceScene extends Phaser.Scene {
     if (this.over) return;
     this.over = true;
     this.audio?.stop();
-    const { id, progress } = this.racers[0];
+    const { id, progress, pit } = this.racers[0];
+    const penalty = !pit.done;
+    // Pénalisé en solo : on estime l'arrivée des voitures encore en piste, pour un classement juste.
+    if (penalty && !standings) {
+      for (const r of this.racers) {
+        const total = Math.max(0.1, r.progress.total);
+        const missing = r.pit.done || r.progress.finishMs !== null ? 0 : PENALTY_MS / 2;
+        r.progress = { ...r.progress, finishMs: r.progress.finishMs ?? (this.clockMs * this.track.laps) / total + missing };
+      }
+    }
     const order = standings
       ? standings.map(entry => this.racers.findIndex(r => r.id === entry.id))
       : ranking(this.racers.map(r => r.progress));
@@ -423,6 +512,7 @@ export class RaceScene extends Phaser.Scene {
     const title = position === 1 ? 'Victoire !' : `Arrivée en position ${position}`;
     const lines = [
       `Temps : ${formatTime(result.totalMs)}`,
+      ...(penalty ? [`Dont ${PENALTY_MS / 1000} s de pénalité : pas d'arrêt aux stands`] : []),
       `Meilleur tour : ${formatTime(result.bestLapMs)}${record ? ' (record)' : ''}`,
       `Gains : ${result.reward} crédits`,
       ...gained.map((r) => `Débloqué au garage : ${r.label}`),
