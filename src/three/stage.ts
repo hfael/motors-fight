@@ -131,6 +131,42 @@ export function filmStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t
 /** Vrai quand l'appareil peine malgré une image moins fine. */
 export const strained = (): boolean => budget.strained;
 
+/**
+ * Comme `filmStage`, mais dans un coin de l'écran juste avant l'image principale, qui le recouvre.
+ * Filmer vers une texture demande une deuxième version de chaque programme graphique : trop long à préparer sur un téléphone.
+ */
+export function snapStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, picture: THREE.FramebufferTexture, over?: { scene: THREE.Scene; camera: THREE.Camera }): void {
+  const r = getRenderer();
+  const { width, height } = picture.image as { width: number; height: number };
+  const { innerWidth, innerHeight } = window;
+  const ratio = r.getPixelRatio();
+  // L'écran vient de changer de taille : on filmera la prochaine fois.
+  if (r.domElement.width < width || r.domElement.height < height) return;
+  const shadows = r.shadowMap.autoUpdate;
+  r.shadowMap.autoUpdate = false;
+  r.setViewport(0, 0, width / ratio, height / ratio);
+  r.render(scene, camera);
+  if (over) {
+    r.autoClear = false;
+    r.render(over.scene, over.camera);
+    r.autoClear = true;
+  }
+  r.copyFramebufferToTexture(picture);
+  r.setViewport(0, 0, innerWidth, innerHeight);
+  r.shadowMap.autoUpdate = shadows;
+}
+
+/** Montre une copie d'écran telle quelle : elle a déjà ses couleurs finales. */
+export function showSnap(material: THREE.MeshBasicMaterial, picture: THREE.FramebufferTexture): THREE.MeshBasicMaterial {
+  picture.minFilter = picture.magFilter = THREE.LinearFilter;
+  Object.assign(material, { map: picture, toneMapped: false, fog: false });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '');
+  };
+  material.needsUpdate = true;
+  return material;
+}
+
 export function hideStage(): void {
   if (renderer) renderer.domElement.style.display = 'none';
 }

@@ -6,8 +6,8 @@ import { TOUCH } from '../ui/touch';
  * `reach` : un objet de décor disparaît à cette distance, comptée en rayons de l'objet. Il ne fait alors plus que quelques pixels. `shortReach` sert quand l'appareil peine encore.
  */
 export const QUALITY = TOUCH
-  ? { simple: true, pixels: 1.25, fewestPixels: 0.7, shadowMap: 512, shadowRange: 260, player: 0.6, rivals: 0.2, filmEvery: 90, reach: 60, shortReach: 35 }
-  : { simple: false, pixels: 1.5, fewestPixels: 1.5, shadowMap: 2048, shadowRange: 700, player: 1, rivals: 0.5, filmEvery: 4, reach: Infinity, shortReach: Infinity };
+  ? { simple: true, pixels: 1.25, fewestPixels: 0.7, shadowMap: 512, shadowRange: 260, player: 0.6, rivals: 0.2, filmEvery: 90, mirrorEvery: 12, reach: 60, shortReach: 35 }
+  : { simple: false, pixels: 1.5, fewestPixels: 1.5, shadowMap: 2048, shadowRange: 700, player: 1, rivals: 0.5, filmEvery: 4, mirrorEvery: 4, reach: Infinity, shortReach: Infinity };
 
 /** Images mesurées avant chaque décision, et durée au-delà de laquelle l'image est trop lourde (environ 40 par seconde). */
 const SAMPLE = 30;

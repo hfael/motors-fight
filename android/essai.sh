@@ -22,7 +22,7 @@ tap 640 404
 sleep 15
 photo choix
 tap 960 440
-sleep 60
+sleep 120
 photo course
 adb shell input swipe $((width - 150)) $((height - 150)) $((width - 150)) $((height - 150)) 15000
 photo conduite
