@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from './car';
-import { buyCar, buyUpgrade, CAR_PRICES, COLORS, ownsCar, raceReward, setAppearance, upgradePrice } from './garage';
+import { buyCar, buyUpgrade, CAR_PRICES, COLORS, hasBought, raceReward, setAppearance, upgradePrice } from './garage';
 import type { SaveData, UpgradeKind } from './types';
 
 const KINDS: UpgradeKind[] = ['engine', 'tires', 'brakes'];
@@ -123,8 +123,8 @@ describe('buyCar', () => {
     const next = buyCar(makeSave(1200), 'titan')!;
     expect(next.money).toBe(200);
     expect(next.setup.model).toBe('titan');
-    expect(ownsCar(next, 'titan')).toBe(true);
-    expect(ownsCar(next, 'ronin')).toBe(false);
+    expect(hasBought(next, 'titan')).toBe(true);
+    expect(hasBought(next, 'ronin')).toBe(false);
   });
 
   it('refuse sans assez de crédits, deux fois la même, ou une voiture gratuite', () => {
