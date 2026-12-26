@@ -35,7 +35,7 @@ export class GarageScene extends Phaser.Scene {
     this.label(60, 40, 'Garage', 48);
     this.label(1220, 50, `${money} crédits`, 30).setOrigin(1, 0);
 
-    this.add.rectangle(310, 330, 500, 340, 0x232830);
+    this.add.rectangle(310, 330, 500, 340, 0x59626f);
     createCarView(this, setup).setPosition(310, 330).setScale(6);
     const stats = computeStats(setup);
     this.label(60, 530, `Vitesse ${Math.round(stats.maxSpeed * 0.45)} km/h     Adhérence ${Math.round(stats.grip * 100)} %`, 22);

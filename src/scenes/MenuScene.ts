@@ -25,6 +25,6 @@ export class MenuScene extends Phaser.Scene {
       this.add.text(640, y + 44, detail, { ...style, fontSize: '18px' }).setOrigin(0.5);
     });
     textButton(this, 640, 330 + TRACKS.length * 100, 'Garage', () => this.scene.start('garage'));
-    this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, Échap pour quitter une course', { ...style, fontSize: '18px' }).setOrigin(0.5);
+    this.add.text(640, 690, 'Flèches ou ZQSD pour conduire, M pour couper le son, Échap pour quitter', { ...style, fontSize: '18px' }).setOrigin(0.5);
   }
 }

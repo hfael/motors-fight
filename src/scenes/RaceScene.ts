@@ -5,7 +5,8 @@ import { raceReward } from '../core/garage';
 import { stepCar } from '../core/physics';
 import { advance, formatTime, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
-import { nearestOnTrack, TRACKS } from '../core/track';
+import { GameSound } from '../core/sound';
+import { nearestOnTrack, pointAlong, TRACKS } from '../core/track';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
 import { createCarView } from '../ui/carView';
 import { textButton } from '../ui/textButton';
@@ -38,6 +39,9 @@ export class RaceScene extends Phaser.Scene {
   private clockMs = 0;
   private accumulator = 0;
   private over = false;
+  /** Un seul pour toutes les courses. null si le navigateur n'a pas Web Audio. */
+  private audio: GameSound | null = null;
+  private muted = false;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private hud!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
@@ -59,6 +63,12 @@ export class RaceScene extends Phaser.Scene {
     this.createRacers();
     this.createHud();
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
+    this.input.keyboard!.on('keydown-M', () => {
+      this.muted = !this.muted;
+      this.audio?.setMuted(this.muted);
+    });
+    if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
+    this.events.once('shutdown', () => this.audio?.stop());
     this.input.keyboard!.once('keydown-ESC', () => this.scene.start('menu'));
 
     const player = this.racers[0];
@@ -74,10 +84,17 @@ export class RaceScene extends Phaser.Scene {
     }
     for (const r of this.racers) r.view.setPosition(r.state.x, r.state.y).setRotation(r.state.heading);
     this.updateHud();
+    if (!this.over) {
+      const { state, stats } = this.racers[0];
+      this.audio?.setEngine(Math.hypot(state.vx, state.vy) / stats.maxSpeed, this.playerInput().throttle);
+    }
   }
 
   private step(): void {
+    const before = Math.ceil(-this.clockMs / 1000);
     this.clockMs += STEP * 1000;
+    const after = Math.ceil(-this.clockMs / 1000);
+    if (after !== before && after >= 0) this.audio?.countdown(after === 0);
     if (this.clockMs < 0) return;
     for (const r of this.racers) {
       const { distance } = nearestOnTrack(this.track, r.state);
@@ -120,6 +137,7 @@ export class RaceScene extends Phaser.Scene {
         const ny = dist > 0 ? (b.y - a.y) / dist : 0;
         const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
         const push = Math.max(0, closing) * 0.7;
+        if (i === 0) this.audio?.hit(closing / 300);
         const half = overlap / 2;
         this.racers[i].state = { ...a, x: a.x - nx * half, y: a.y - ny * half, vx: a.vx - nx * push, vy: a.vy - ny * push };
         this.racers[j].state = { ...b, x: b.x + nx * half, y: b.y + ny * half, vx: b.vx + nx * push, vy: b.vy + ny * push };
@@ -128,8 +146,6 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createRacers(): void {
-    const [start, next] = this.track.centerline;
-    const heading = Math.atan2(next.y - start.y, next.x - start.x);
     const levels = Object.values(this.save.setup.upgrades).reduce((a, b) => a + b, 0) / 3;
     // Les adversaires progressent avec le joueur, avec un léger retard.
     const level = Math.min(MAX_UPGRADE_LEVEL, levels * 0.8);
@@ -138,11 +154,13 @@ export class RaceScene extends Phaser.Scene {
     const add = (name: string, setup: CarSetup, stats: CarStats, skill: number | null, slot: number): Racer => {
       const back = 50 + Math.floor(slot / 2) * 80;
       const lateral = (slot % 2 === 0 ? -1 : 1) * this.track.roadWidth * 0.2;
-      const spot = this.pointBehindStart(back);
+      const spot = pointAlong(this.track, -back);
+      const ahead = pointAlong(this.track, -back + 10);
+      const heading = Math.atan2(ahead.y - spot.y, ahead.x - spot.x);
       const state: CarState = {
-        x: spot.x - Math.sin(spot.heading) * lateral,
-        y: spot.y + Math.cos(spot.heading) * lateral,
-        heading: spot.heading ?? heading,
+        x: spot.x - Math.sin(heading) * lateral,
+        y: spot.y + Math.cos(heading) * lateral,
+        heading,
         vx: 0,
         vy: 0,
       };
@@ -157,27 +175,6 @@ export class RaceScene extends Phaser.Scene {
       ),
     ];
     this.racers[0].view.setDepth(1);
-  }
-
-  /** Remonte la ligne centrale depuis le départ, pour placer la grille même si le circuit tourne. */
-  private pointBehindStart(distance: number): Point & { heading: number } {
-    const line = this.track.centerline;
-    let to = line[0];
-    for (let i = line.length - 1; i > 0; i--) {
-      const from = line[i];
-      const length = Math.hypot(to.x - from.x, to.y - from.y);
-      if (length > 0 && length >= distance) {
-        const t = distance / length;
-        return {
-          x: to.x + (from.x - to.x) * t,
-          y: to.y + (from.y - to.y) * t,
-          heading: Math.atan2(to.y - from.y, to.x - from.x),
-        };
-      }
-      distance -= length;
-      to = from;
-    }
-    return { ...line[0], heading: 0 };
   }
 
   private drawTrack(): void {
@@ -247,6 +244,7 @@ export class RaceScene extends Phaser.Scene {
 
   private finish(): void {
     this.over = true;
+    this.audio?.stop();
     const { progress } = this.racers[0];
     const order = ranking(this.racers.map((r) => r.progress));
     const position = order.indexOf(0) + 1;
@@ -256,6 +254,7 @@ export class RaceScene extends Phaser.Scene {
       bestLapMs: progress.bestLapMs!,
       reward: raceReward(position),
     };
+    this.audio?.finish(position === 1);
     const oldBest = this.save.bestLaps[this.track.id];
     const record = oldBest === undefined || result.bestLapMs < oldBest;
     writeSave({
