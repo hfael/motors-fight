@@ -1,52 +1,12 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropKind } from '../core/scenery';
-
-/** Une pièce colorée. Les pièces d'un modèle sont fusionnées pour être dessinées en une fois. */
-export function part(geometry: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, scale: [number, number, number] = [1, 1, 1], rotation: [number, number, number] = [0, 0, 0]): THREE.BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry;
-  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), new THREE.Vector3(...scale)));
-  g.deleteAttribute('uv');
-  const c = new THREE.Color(color);
-  const count = g.getAttribute('position').count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) c.toArray(colors, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
-export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts)!;
+import type { PlantKind } from './foliage';
+import { merge, part } from './parts';
 
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const cylinder = (top: number, bottom: number, h: number, sides = 8) => new THREE.CylinderGeometry(top, bottom, h, sides);
-const blob = (r: number) => new THREE.IcosahedronGeometry(r, 1);
 
-export const MODELS: Record<PropKind, () => THREE.BufferGeometry> = {
-  // Pin parasol, comme autour du Paul-Ricard.
-  tree: () => merge([
-    part(cylinder(3, 5, 70), 0x6b4a33, 0, 35),
-    part(blob(30), 0x3c5f2d, 0, 78, 0, [1.15, 0.5, 1.15]),
-    part(blob(22), 0x4c7437, 14, 88, 8, [1.1, 0.5, 1.1]),
-    part(blob(20), 0x456b33, -15, 86, -8, [1.1, 0.55, 1.1]),
-  ]),
-  fir: () => merge([
-    part(cylinder(3, 4, 18), 0x5c4433, 0, 9),
-    part(new THREE.ConeGeometry(27, 46, 8), 0x2c4f36, 0, 38),
-    part(new THREE.ConeGeometry(21, 40, 8), 0x33593c, 0, 60),
-    part(new THREE.ConeGeometry(14, 34, 8), 0x3b6444, 0, 82),
-  ]),
-  palm: () => merge([
-    part(cylinder(2.5, 4, 90), 0x8a6a48, 0, 45),
-    ...Array.from({ length: 9 }, (_, i) => {
-      const a = (i / 9) * Math.PI * 2;
-      return part(new THREE.ConeGeometry(6, 44, 3), i % 2 ? 0x4f8a3f : 0x3f7736, Math.cos(a) * 19, 86, Math.sin(a) * 19, [1, 1, 0.3], [0, -a, -Math.PI / 2 - 0.45]);
-    }),
-  ]),
-  bush: () => merge([
-    part(blob(13), 0x50703a, 0, 7, 0, [1.1, 0.8, 1]),
-    part(blob(9), 0x628548, 9, 6, 6),
-    part(blob(8), 0x466434, -9, 5, -5),
-  ]),
+export const MODELS: Record<Exclude<PropKind, PlantKind>, () => THREE.BufferGeometry> = {
   rock: () => merge([
     part(new THREE.DodecahedronGeometry(14), 0xa09a8c, 0, 5, 0, [1.1, 0.7, 0.9]),
     part(new THREE.DodecahedronGeometry(7), 0x8c877b, 13, 3, 6),
@@ -100,6 +60,7 @@ export const TINTS: Partial<Record<PropKind, number[]>> = {
   parasol: [0xe0574a, 0xf4c542, 0x3f8fc4, 0xffffff],
   boat: [0xffffff, 0xfff3dc, 0xe6f1f7, 0xffffff],
   tree: [0xffffff, 0xe8f0d8, 0xd6e6cc, 0xfff6e0],
+  oak: [0xffffff, 0xf4f0c8, 0xd8e8c8, 0xe6dcb4],
   fir: [0xffffff, 0xe0f0e4, 0xd0e4dc, 0xf0f4dc],
   house: [0xffffff, 0xfff0e0, 0xf3e6d8, 0xffe9d2],
   warehouse: [0xffffff, 0xe4ebf0, 0xf2ebdf, 0xdfe6e0],

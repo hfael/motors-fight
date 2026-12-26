@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { placeCurbs, placeProps, RADIUS } from './scenery';
-import { nearestOnTrack, TRACKS } from './track';
+import { inZone, placeCurbs, placeFans, placeProps, placeVenue, RADIUS, zonePoints } from './scenery';
+import { nearestOnTrack, RUNOFF, TRACKS } from './track';
 
 describe.each(TRACKS)('décor de $name', (track) => {
   const props = placeProps(track);
@@ -20,5 +20,26 @@ describe.each(TRACKS)('décor de $name', (track) => {
     const curbs = placeCurbs(track);
     expect(curbs.length).toBeGreaterThan(40);
     expect(curbs.length).toBeLessThan(1100);
+  });
+
+  it('garde la piste et ses dégagements libres autour des tribunes, du paddock et du parking', () => {
+    const { stands, paddock, parking } = placeVenue(track);
+    expect(stands.length).toBeGreaterThanOrEqual(4);
+    expect(paddock).toHaveLength(1);
+    expect(parking).toHaveLength(1);
+    const zones = [...stands, ...paddock, ...parking];
+    for (const zone of zones) {
+      for (const p of zonePoints(zone)) {
+        expect(nearestOnTrack(track, p).distance).toBeGreaterThan(track.roadWidth / 2 + RUNOFF);
+        expect(zones.some((other) => other !== zone && inZone(other, p))).toBe(false);
+      }
+      expect(props.some((p) => p.kind !== 'tires' && inZone(zone, p, RADIUS[p.kind] * p.scale))).toBe(false);
+    }
+  });
+
+  it('garde les spectateurs derrière les glissières', () => {
+    const fans = placeFans(track);
+    expect(fans.length).toBeGreaterThan(30);
+    for (const fan of fans) expect(nearestOnTrack(track, fan).distance).toBeGreaterThan(track.roadWidth / 2 + RUNOFF + 5);
   });
 });
