@@ -1,11 +1,14 @@
 /** Types partagés par tout le jeu. Prévenir l'équipe avant de les modifier. */
 
 export type UpgradeKind = 'engine' | 'tires' | 'brakes';
+export type CarModel = 'gt' | 'muscle' | 'rally' | 'compact';
 export type WheelStyle = 'classic' | 'sport' | 'star';
 export type SpoilerStyle = 'none' | 'small' | 'large';
 
 /** Ce que le joueur choisit au garage. Les niveaux vont de 0 à MAX_UPGRADE_LEVEL. */
 export interface CarSetup {
+  /** Change l'allure de la voiture, pas ses performances. */
+  model: CarModel;
   color: number;
   wheels: WheelStyle;
   spoiler: SpoilerStyle;

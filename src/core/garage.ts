@@ -50,13 +50,14 @@ export function buyUpgrade(save: SaveData, kind: UpgradeKind): SaveData | null {
 /** Change l'apparence, gratuitement. Un champ absent ou undefined garde sa valeur. */
 export function setAppearance(
   save: SaveData,
-  change: Partial<Pick<CarSetup, 'color' | 'wheels' | 'spoiler'>>,
+  change: Partial<Pick<CarSetup, 'model' | 'color' | 'wheels' | 'spoiler'>>,
 ): SaveData {
   const { setup } = save;
   return {
     ...save,
     setup: {
       ...setup,
+      model: change.model ?? setup.model,
       color: change.color ?? setup.color,
       wheels: change.wheels ?? setup.wheels,
       spoiler: change.spoiler ?? setup.spoiler,

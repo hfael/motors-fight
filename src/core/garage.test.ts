@@ -10,6 +10,7 @@ function makeSave(money: number, level = 0): SaveData {
     version: 1,
     money,
     setup: {
+      model: 'gt',
       color: 0xe53935,
       wheels: 'classic',
       spoiler: 'none',

@@ -3,6 +3,7 @@ import type { CarSetup, CarStats } from './types';
 export const MAX_UPGRADE_LEVEL = 3;
 
 export const DEFAULT_SETUP: CarSetup = {
+  model: 'gt',
   color: 0xe53935,
   wheels: 'classic',
   spoiler: 'none',

@@ -11,7 +11,9 @@ export function loadSave(storage?: Storage): SaveData {
   try {
     // localStorage peut lever une erreur dès sa lecture si le navigateur le bloque.
     const data = JSON.parse((storage ?? localStorage).getItem(KEY) ?? 'null');
-    return data?.version === 1 ? (data as SaveData) : newSave();
+    if (data?.version !== 1) return newSave();
+    // Les anciennes sauvegardes n'ont pas de modèle de voiture : on complète avec la voiture de départ.
+    return { ...data, setup: { ...newSave().setup, ...data.setup } } as SaveData;
   } catch {
     return newSave();
   }

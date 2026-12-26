@@ -3,7 +3,7 @@ import { aiInput } from './ai';
 import { computeStats, DEFAULT_SETUP } from './car';
 import { stepCar } from './physics';
 import { advance, startProgress } from './race';
-import { nearestOnTrack, pointAlong, trackLength, TRACKS } from './track';
+import { keepInside, nearestOnTrack, pointAlong, RUNOFF, trackLength, TRACKS } from './track';
 import type { CarState, Track } from './types';
 
 /** Fait rouler l'ordinateur seul. Rend le temps de course et la part du temps hors piste. */
@@ -52,6 +52,16 @@ describe.each(TRACKS)('circuit $name', (track) => {
       expect(found.progress).toBeCloseTo(share, 3);
       expect(found.distance).toBeCloseTo(0, 3);
     }
+  });
+
+  it('retient les voitures dans les glissières', () => {
+    const p = track.centerline[0];
+    const inside: CarState = { ...p, heading: 0, vx: 10, vy: 0 };
+    expect(keepInside(track, inside)).toEqual({ car: inside, impact: 0 });
+    const { car, impact } = keepInside(track, { x: p.x, y: 2990, heading: 0, vx: 0, vy: 300 });
+    expect(nearestOnTrack(track, car).distance).toBeLessThan(track.roadWidth / 2 + RUNOFF);
+    expect(impact).toBeGreaterThan(0);
+    expect(car.vy).toBeLessThan(300);
   });
 
   it.each([0, 3])('l’ordinateur finit la course sur la piste, améliorations %i', (level) => {

@@ -6,10 +6,10 @@ import { stepCar } from '../core/physics';
 import { advance, formatTime, ranking, startProgress, type Progress } from '../core/race';
 import { loadSave, writeSave } from '../core/save';
 import { GameSound } from '../core/sound';
-import { nearestOnTrack, pointAlong, TRACKS } from '../core/track';
+import { keepInside, nearestOnTrack, pointAlong, TRACKS } from '../core/track';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
-import { createCarView } from '../ui/carView';
-import { drawLandscape, drawRoadMarkings } from '../ui/sceneryView';
+import { RaceView } from '../three/raceView';
+import { hideStage } from '../three/stage';
 import { textButton } from '../ui/textButton';
 
 interface Racer {
@@ -17,8 +17,7 @@ interface Racer {
   state: CarState;
   stats: CarStats;
   progress: Progress;
-  view: Phaser.GameObjects.Container;
-  color: number;
+  setup: CarSetup;
   /** null pour le joueur. */
   skill: number | null;
 }
@@ -27,15 +26,16 @@ const STEP = 1 / 60;
 const CAR_RADIUS = 20;
 const COUNTDOWN_MS = 3000;
 const OPPONENTS = [
-  { name: 'Nova', color: 0x3a86ff, skill: 0.9 },
-  { name: 'Turbo', color: 0xffbe0b, skill: 0.75 },
-  { name: 'Diesel', color: 0x2a9d8f, skill: 0.6 },
-];
+  { name: 'Nova', model: 'gt', color: 0x1e88e5, skill: 0.9 },
+  { name: 'Turbo', model: 'rally', color: 0xffbe0b, skill: 0.75 },
+  { name: 'Diesel', model: 'muscle', color: 0x2a9d8f, skill: 0.6 },
+] as const;
 const MAP = { x: 1050, y: 510, width: 200, height: 180 };
 
 export class RaceScene extends Phaser.Scene {
   private track!: Track;
   private save!: SaveData;
+  private view!: RaceView;
   private racers: Racer[] = [];
   private clockMs = 0;
   private accumulator = 0;
@@ -60,10 +60,8 @@ export class RaceScene extends Phaser.Scene {
     this.accumulator = 0;
     this.over = false;
 
-    drawLandscape(this, this.track);
-    this.drawTrack();
     this.createRacers();
-    drawRoadMarkings(this, this.track, this.racers.map((r) => r.state));
+    this.view = new RaceView(this.track, this.racers.map((r) => r.setup));
     this.createHud();
     this.keys = this.input.keyboard!.addKeys('UP,DOWN,LEFT,RIGHT,Z,Q,S,D,W,A') as typeof this.keys;
     this.input.keyboard!.on('keydown-M', (event: KeyboardEvent) => {
@@ -72,12 +70,12 @@ export class RaceScene extends Phaser.Scene {
       this.audio?.setMuted(this.muted);
     });
     if (!this.audio && this.sound instanceof Phaser.Sound.WebAudioSoundManager) this.audio = new GameSound(this.sound.context);
-    this.events.once('shutdown', () => this.audio?.stop());
+    this.events.once('shutdown', () => {
+      this.audio?.stop();
+      this.view.dispose();
+      hideStage();
+    });
     this.input.keyboard!.once('keydown-ESC', () => this.scene.start('menu'));
-
-    const player = this.racers[0];
-    this.cameras.main.startFollow(player.view, true, 0.15, 0.15);
-    this.cameras.main.centerOn(player.state.x, player.state.y);
   }
 
   update(_time: number, delta: number): void {
@@ -86,7 +84,7 @@ export class RaceScene extends Phaser.Scene {
       this.accumulator -= STEP;
       this.step();
     }
-    for (const r of this.racers) r.view.setPosition(r.state.x, r.state.y).setRotation(r.state.heading);
+    this.view.update(this.racers.map((r) => r.state), Math.min(delta / 1000, 0.1));
     this.updateHud();
     if (!this.over) {
       const { state, stats } = this.racers[0];
@@ -112,7 +110,10 @@ export class RaceScene extends Phaser.Scene {
       r.state = stepCar(r.state, r.stats, input, distance <= this.track.roadWidth / 2, STEP);
     }
     this.separateCars();
-    for (const r of this.racers) {
+    for (const [i, r] of this.racers.entries()) {
+      const { car, impact } = keepInside(this.track, r.state);
+      r.state = car;
+      if (i === 0) this.audio?.hit(impact / 300);
       r.progress = advance(r.progress, nearestOnTrack(this.track, r.state).progress, this.clockMs, this.track.laps);
     }
     if (!this.over && this.racers[0].progress.finishMs !== null) this.finish();
@@ -169,42 +170,15 @@ export class RaceScene extends Phaser.Scene {
         vx: 0,
         vy: 0,
       };
-      const view = createCarView(this, setup).setPosition(state.x, state.y).setRotation(state.heading);
       const progress = startProgress(nearestOnTrack(this.track, state).progress);
-      return { name, state, stats, progress, view, color: setup.color, skill };
+      return { name, state, stats, progress, setup, skill };
     };
     this.racers = [
       add('Vous', this.save.setup, computeStats(this.save.setup), null, 3),
       ...OPPONENTS.map((o, i) =>
-        add(o.name, { ...DEFAULT_SETUP, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, o.skill, i),
+        add(o.name, { ...DEFAULT_SETUP, model: o.model, color: o.color, spoiler: 'small', wheels: 'sport' }, rivalStats, o.skill, i),
       ),
     ];
-    this.racers[0].view.setDepth(1);
-  }
-
-  private drawTrack(): void {
-    const { centerline: line, roadWidth } = this.track;
-    const g = this.add.graphics().setDepth(-1.5);
-    const stroke = (width: number, color: number) => {
-      g.lineStyle(width, color).strokePoints(line, true, true);
-      g.fillStyle(color);
-      for (const p of line) g.fillCircle(p.x, p.y, width / 2);
-    };
-    stroke(roadWidth + 16, 0xf1f1f1);
-    stroke(roadWidth, 0x3b3f46);
-
-    // Ligne d'arrivée en damier.
-    const angle = Math.atan2(line[1].y - line[0].y, line[1].x - line[0].x);
-    const cell = roadWidth / 10;
-    g.save();
-    g.translateCanvas(line[0].x, line[0].y);
-    g.rotateCanvas(angle);
-    for (let row = 0; row < 10; row++) {
-      for (let col = 0; col < 2; col++) {
-        g.fillStyle((row + col) % 2 ? 0xffffff : 0x111111).fillRect((col - 1) * cell, row * cell - roadWidth / 2, cell, cell);
-      }
-    }
-    g.restore();
   }
 
   private createHud(): void {
@@ -250,7 +224,7 @@ export class RaceScene extends Phaser.Scene {
     this.dots.clear();
     for (const r of [...this.racers].reverse()) {
       const p = this.toMap(r.state);
-      this.dots.fillStyle(0xffffff).fillCircle(p.x, p.y, 7).fillStyle(r.color).fillCircle(p.x, p.y, 5);
+      this.dots.fillStyle(0xffffff).fillCircle(p.x, p.y, 7).fillStyle(r.setup.color).fillCircle(p.x, p.y, 5);
     }
   }
 

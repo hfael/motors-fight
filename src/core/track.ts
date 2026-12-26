@@ -1,4 +1,4 @@
-import type { Point, Track } from './types';
+import type { CarState, Point, Track } from './types';
 
 const POINTS_PER_SECTION = 12;
 
@@ -94,6 +94,31 @@ export function nearestOnTrack(track: Track, p: Point): { distance: number; prog
     }
   }
   return { distance, progress: (along / length) % 1 };
+}
+
+/** Largeur de la zone de dégagement, entre la route et les glissières. */
+export const RUNOFF = 130;
+
+/** Retient une voiture dans les glissières. Rend la voiture inchangée si elle est à l'intérieur. */
+export function keepInside(track: Track, car: CarState): { car: CarState; impact: number } {
+  const { distance, progress } = nearestOnTrack(track, car);
+  const limit = track.roadWidth / 2 + RUNOFF - 14;
+  if (distance <= limit) return { car, impact: 0 };
+  const center = pointAlong(track, progress * trackLength(track));
+  const nx = (car.x - center.x) / distance;
+  const ny = (car.y - center.y) / distance;
+  const outward = Math.max(0, car.vx * nx + car.vy * ny);
+  return {
+    // La voiture glisse le long de la glissière : seule la vitesse vers l'extérieur est perdue, avec un petit rebond.
+    car: {
+      ...car,
+      x: center.x + nx * limit,
+      y: center.y + ny * limit,
+      vx: car.vx - nx * outward * 1.3,
+      vy: car.vy - ny * outward * 1.3,
+    },
+    impact: outward,
+  };
 }
 
 /** Point de la ligne centrale à une distance donnée du départ. */
