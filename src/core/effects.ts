@@ -1,7 +1,7 @@
 /** Sons courts fabriqués échantillon par échantillon : détonation dans le pot et pompage du turbo. */
 
 /** Filtre résonant : laisse passer une bande autour de hz. La fréquence peut changer à chaque échantillon. */
-function resonator(sampleRate: number): (x: number, hz: number, width: number) => number {
+export function resonator(sampleRate: number): (x: number, hz: number, width: number) => number {
   let [x1, x2, y1, y2] = [0, 0, 0, 0];
   return (x, hz, width) => {
     const r = Math.exp((-Math.PI * width) / sampleRate);
@@ -12,7 +12,7 @@ function resonator(sampleRate: number): (x: number, hz: number, width: number) =
 }
 
 /** Ramène le plus fort échantillon à 0,9 et adoucit la fin, pour ne pas claquer. */
-function finish(wave: Float32Array<ArrayBuffer>, fade: number): Float32Array<ArrayBuffer> {
+export function finish(wave: Float32Array<ArrayBuffer>, fade: number): Float32Array<ArrayBuffer> {
   let peak = 0;
   for (const x of wave) peak = Math.max(peak, Math.abs(x));
   for (let n = 0; n < wave.length; n++) wave[n] = ((wave[n]! * 0.9) / peak) * Math.min(1, (wave.length - 1 - n) / fade);

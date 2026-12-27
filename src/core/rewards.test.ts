@@ -4,7 +4,7 @@ import { applyReward, isUnlocked, REWARDS, TRACK_REWARDS, unlockRewards } from '
 import type { SaveData } from './types';
 
 const save: SaveData = {
-  version: 1,
+  version: 1, pilot: '',
   money: 100,
   setup: {
     model: 'rossa', color: COLORS[0]!.value, wheels: 'classic', spoiler: 'none', livery: 'none', kit: 'none',

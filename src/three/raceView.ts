@@ -202,6 +202,14 @@ export class RaceView {
     this.spent = 0;
   }
 
+  /** Place à l'écran du toit de la voiture i, de 0 à 1 depuis le coin en haut à gauche, et distance. null si elle est derrière la caméra. */
+  locate(i: number): { x: number; y: number; distance: number } | null {
+    const { position } = this.cars[i].group;
+    const distance = this.camera.position.distanceTo(position);
+    const p = position.clone().setY(position.y + 24).project(this.camera);
+    return p.z > 1 ? null : { x: (p.x + 1) / 2, y: (1 - p.y) / 2, distance };
+  }
+
   /** La piste reflète ce qui dépasse du sol : voitures, tribunes, arbres et glissières, pas l'herbe ni le ciel, déjà dans la lumière. */
   private chooseMirrored(): void {
     this.scene.traverse((o) => {

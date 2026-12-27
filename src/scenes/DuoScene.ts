@@ -2,19 +2,20 @@ import Phaser from 'phaser';
 import { setAppearance } from '../core/garage';
 import { loadSave, writeSave } from '../core/save';
 import { TRACKS } from '../core/track';
-import { hostDuo, joinDuo } from '../net/duo';
-import { duoSession, openSession, type DuoSession } from '../net/session';
+import { hostDuo, joinDuo, MAX_CARS } from '../net/duo';
+import { duoSession, openGuestSession, openHostSession, type DuoSession } from '../net/session';
 import { GarageView } from '../three/garageView';
 import { hideStage } from '../three/stage';
 import { APP } from '../ui/app';
 import { startRace } from '../ui/loading';
+import { nameButton } from '../ui/nameField';
 import { modelPicker } from '../ui/modelPicker';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
 
-/** Salon du duo : invitation, attente de l'ami, puis choix du circuit par l'hôte. */
+/** Salon de la course en ligne : invitation, liste des pilotes, puis choix du circuit par l'hôte. */
 export class DuoScene extends Phaser.Scene {
-  /** Voiture du joueur, montrée quand les deux joueurs sont reliés. */
+  /** Voiture du joueur, montrée une fois relié au salon. */
   private view: GarageView | null = null;
 
   constructor() {
@@ -47,75 +48,92 @@ export class DuoScene extends Phaser.Scene {
     this.show('Création de la partie…');
     const alive = this.watch();
     try {
-      const { code, link } = await hostDuo();
-      if (!alive()) return link.close();
-      const session = openSession(link, true);
-      const url = `${location.origin}${location.pathname}?duo=${code}`;
-      this.show('Envoyez ce lien à votre ami, et gardez cette page ouverte.');
-      this.add.text(640, 330, url, { fontFamily: 'monospace', fontSize: '22px', color: '#ffd166' }).setOrigin(0.5);
-      const send = APP !== null || (TOUCH && 'share' in navigator);
-      const copy = textButton(this, 640, 410, send ? 'Envoyer le lien' : 'Copier le lien', () => {
-        // Le partage du téléphone. L'annuler n'est pas une erreur.
-        if (APP) return APP.share(url);
-        if (send) return void navigator.share({ title: 'Motors Fight', url }).catch(() => {});
-        navigator.clipboard.writeText(url).then(
-          () => copy.setText('Lien copié'),
-          () => copy.setText('Copie impossible, recopiez-le'),
-        );
-      });
-      link.onOpen(() => this.enter(session));
+      const room = await hostDuo();
+      if (!alive()) return room.close();
+      this.enter(openHostSession(room));
     } catch (error) {
       if (alive()) this.fail(error);
     }
   }
 
   private async join(code: string): Promise<void> {
-    this.show('Connexion à votre ami…');
+    this.show('Connexion à la partie…');
     const alive = this.watch();
     try {
       const link = await joinDuo(code);
       if (!alive()) return link.close();
-      this.enter(openSession(link, false));
+      this.enter(openGuestSession(link));
     } catch (error) {
       if (alive()) this.fail(error);
     }
   }
 
-  /** Les deux joueurs sont reliés. */
   private enter(session: DuoSession): void {
+    if (!session.open) return this.fail(new Error(session.error ?? 'La partie est fermée.'));
     const { game } = this;
     session.onStart = (trackId) => {
-      for (const key of ['menu', 'choose', 'garage', 'duo']) game.scene.stop(key);
+      for (const key of ['menu', 'choose', 'garage', 'duo', 'race']) game.scene.stop(key);
       startRace(game.scene, { trackId, duo: true });
     };
-    session.onFriend = () => this.lobby(session);
-    session.onClosed = () => this.fail(new Error('Votre ami a quitté la partie.'));
-    this.events.once('shutdown', () => (session.onFriend = session.onClosed = null));
-    session.link.send({ type: 'hello', setup: loadSave().setup });
+    session.onRoster = () => this.lobby(session);
+    session.onClosed = () => this.fail(new Error(session.error ?? 'La partie est fermée.'));
+    this.events.once('shutdown', () => (session.onRoster = session.onClosed = null));
+    const { pilot, setup } = loadSave();
+    session.lobby(pilot, setup);
     this.lobby(session);
   }
 
   private lobby(session: DuoSession): void {
-    if (!session.friend) return this.show('Votre ami arrive…');
-    this.show(session.host ? 'Votre ami est là. Choisissez votre voiture, puis le circuit.' : 'Choisissez votre voiture. Votre ami choisit le circuit.');
+    if (!session.players.length) return this.show('En attente du salon…');
+    const count = session.players.length;
+    const grid = `${count}/${MAX_CARS} pilotes · ${MAX_CARS - count} bots`;
+    this.show(session.host ? grid : `${grid} · L’hôte choisit le circuit`);
     const save = loadSave();
     this.view ??= new GarageView();
     this.view.setCar(save.setup);
     modelPicker(this, 960, 320, save, (model) => {
       const next = setAppearance(save, { model });
       writeSave(next);
-      session.link.send({ type: 'hello', setup: next.setup });
+      session.present(next.pilot, next.setup);
       this.lobby(session);
     });
-    if (session.host) {
+    this.pilots(session);
+    if (session.code) this.invitation(session.code);
+    if (session.host && count >= 2) {
       TRACKS.forEach((track, i) => {
         textButton(this, 760 + (i % 3) * 200, 420 + Math.floor(i / 3) * 62, track.name, () => {
-          session.link.send({ type: 'start', trackId: track.id });
-          startRace(this.scene, { trackId: track.id, duo: true });
+          session.start(track.id);
         }).setFontSize(20).setPadding(12, TOUCH ? 15 : 9);
       });
     }
-    textButton(this, 800, 620, 'Garage', () => this.scene.start('garage', { back: 'duo' }));
+    textButton(this, 720, 620, 'Garage', () => this.scene.start('garage', { back: 'duo' }));
+  }
+
+  /** Pilotes présents, sur deux lignes de six, le joueur en jaune. */
+  private pilots({ players, self }: DuoSession): void {
+    players.forEach(({ id, name }, i) => {
+      const inRow = Math.min(6, players.length - (i < 6 ? 0 : 6));
+      const x = 640 + ((i % 6) - (inRow - 1) / 2) * 200;
+      this.add.text(x, i < 6 ? 196 : 228, `${i + 1}. ${name}`, { fontFamily: 'sans-serif', fontSize: '21px', color: id === self ? '#ffd166' : '#ffffff' }).setOrigin(0.5);
+    });
+    nameButton(this, 1090, 620, () => {
+      const { pilot, setup } = loadSave();
+      duoSession()?.present(pilot, setup);
+    }).setFontSize(24).setPadding(20, TOUCH ? 19 : 14);
+  }
+
+  private invitation(code: string): void {
+    const url = `${location.origin}${location.pathname}?duo=${code}`;
+    const send = APP !== null || (TOUCH && 'share' in navigator);
+    const copy = textButton(this, 380, 520, send ? 'Envoyer le lien' : 'Copier le lien', () => {
+      if (APP) return APP.share(url);
+      if (send) return void navigator.share({ title: 'Motors Fight', url }).catch(() => {});
+      navigator.clipboard.writeText(url).then(
+        () => copy.setText('Lien copié'),
+        () => copy.setText('Copie impossible'),
+      );
+    });
+    this.add.text(380, 561, url, { fontFamily: 'monospace', fontSize: '14px', color: '#ffd166' }).setOrigin(0.5);
   }
 
   private fail(error: unknown): void {
@@ -127,8 +145,8 @@ export class DuoScene extends Phaser.Scene {
   private show(message: string): void {
     this.children.removeAll(true);
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
-    this.add.text(640, 130, 'Jouer en duo', { ...style, fontSize: '64px', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(640, 235, message, { ...style, fontSize: '26px', color: '#c5ccd6' }).setOrigin(0.5);
+    this.add.text(640, 70, 'Course en ligne', { ...style, fontSize: '56px', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(640, 145, message, { ...style, fontSize: '26px', color: '#c5ccd6' }).setOrigin(0.5);
     textButton(this, 480, 620, 'Menu', () => this.leave());
   }
 

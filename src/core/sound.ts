@@ -2,7 +2,9 @@ import { renderFlutter, renderOutdoors, renderPop, renderStarter, renderWheelGun
 import { renderEngineLoop } from './engineLoop';
 import { ENGINES, type EngineProfile } from './engines';
 import { clamp01, Gearbox } from './gearbox';
-import type { CarModel } from './types';
+import type { Zone } from './scenery';
+import { Surroundings, type Rival } from './surroundings';
+import type { CarModel, CarState } from './types';
 
 /** Volume général, modéré. Le compresseur le remonte un peu. */
 const MASTER_VOLUME = 0.3;
@@ -105,8 +107,11 @@ export class GameSound {
   private lastHit = -Infinity;
   private lastLift = -Infinity;
   private lastBurn = -Infinity;
+  /** Les autres voitures et le public. */
+  private readonly around: Surroundings;
 
-  constructor(ctx: AudioContext) {
+  /** `heard` : voitures adverses entendues à la fois. */
+  constructor(ctx: AudioContext, heard: number) {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = MASTER_VOLUME;
@@ -138,14 +143,35 @@ export class GameSound {
     const wet = ctx.createGain();
     wet.gain.value = ECHO;
     this.mix.connect(echo).connect(wet).connect(this.master);
+    this.around = new Surroundings(ctx, this.mix, heard);
   }
 
   /** Choisit le moteur entendu. La première fois, sa fabrication prend une fraction de seconde. */
   setCar(model: CarModel): void {
-    if (model !== this.model) this.stop();
+    if (model !== this.model) this.stopEngine();
     this.model = model;
     this.cold = true;
     this.loopsFor(model);
+  }
+
+  /** Prépare les voitures adverses, dans l'ordre de setAround, et les tribunes du circuit. */
+  setRace(rivals: CarModel[], stands: readonly Zone[]): void {
+    this.around.setRace(rivals, stands);
+  }
+
+  /** À appeler à chaque image, avec la voiture du joueur puis les autres. `waiting` : avant le départ. */
+  setAround(player: CarState, rivals: readonly Rival[], waiting: boolean): void {
+    this.around.update(player, rivals, waiting);
+  }
+
+  /** Les tribunes crient, force de 0 à 1. */
+  cheer(strength: number): void {
+    this.around.cheer(strength);
+  }
+
+  /** L'adversaire i pétarade, taille de 0 à 1. */
+  rivalPop(i: number, size: number): void {
+    this.around.pop(i, this.pops[Math.round(clamp01(size) * (this.pops.length - 1))]!, 0.4 + 0.6 * size);
   }
 
   /** À appeler à chaque image. Démarre le moteur s'il est coupé, y compris après stop(). */
@@ -263,8 +289,14 @@ export class GameSound {
     this.glide(this.master.gain, this.muted ? 0 : this.quiet ? MASTER_VOLUME * QUIET : MASTER_VOLUME);
   }
 
-  /** Coupe le moteur. Une mélodie ou un choc en cours va jusqu'au bout. */
+  /** Coupe le moteur, les autres voitures et le public. */
   stop(): void {
+    this.around.stop();
+    this.stopEngine();
+  }
+
+  /** Coupe le moteur du joueur. Une mélodie ou un choc en cours va jusqu'au bout. */
+  stopEngine(): void {
     if (!this.engine) return;
     const { loops, hiss, whistle, whine, gain, hissGain, whistleGain, whineGain, blower, windGain } = this.engine;
     this.engine = null;

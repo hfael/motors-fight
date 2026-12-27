@@ -90,7 +90,7 @@ export class Commentator {
   }
 
   private name(cars: Seen[], i: number): string {
-    return i === 0 ? ME : cars[i].name === 'Votre ami' ? 'son ami' : cars[i].name;
+    return i === 0 ? ME : cars[i].name;
   }
 
   private watchLaps(now: number, was: Seen[], cars: Seen[], order: number[]): void {

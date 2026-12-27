@@ -1,5 +1,6 @@
 import { Peer, type DataConnection } from 'peerjs';
 import { MAX_UPGRADE_LEVEL, SPOILER_STYLES, WHEEL_STYLES } from '../core/car';
+import { cleanName } from '../core/pilotName';
 import type { CarSetup, CarState } from '../core/types';
 
 export type DuoCarState = CarState & {
@@ -9,10 +10,13 @@ export type DuoCarState = CarState & {
   pit: number;
 };
 export type DuoStanding = { id: string; timeMs: number };
+export type DuoPlayer = { id: string; name: string; setup: CarSetup };
 
 export type DuoMessage =
-  | { type: 'hello'; setup: CarSetup }
+  | { type: 'hello'; name: string; setup: CarSetup }
+  | { type: 'roster'; self: string; players: DuoPlayer[] }
   | { type: 'start'; trackId: string }
+  | { type: 'reject'; reason: 'full' | 'started' }
   | { type: 'state'; cars: DuoCarState[] }
   | { type: 'finish'; timeMs: number }
   | { type: 'ranking'; standings: DuoStanding[] };
@@ -27,13 +31,22 @@ export interface DuoLink {
   close(): void;
 }
 
+export interface DuoRoom {
+  code: string;
+  onGuest(handler: Listener<DuoLink>): void;
+  onClose(handler: () => void): void;
+  close(): void;
+}
+
 const TIMEOUT_MS = 15_000;
+/** La liste de douze voitures décorées tient largement dedans. */
+const LONGEST_MESSAGE = 16_384;
 const CLOSE_MESSAGE = '{"type":"disconnect"}';
-const PREFIX = 'motors-fight-duo-v9-';
+const PREFIX = 'motors-fight-race-v11-';
 /** Voitures dans une course. */
-const MAX_CARS = 12;
+export const MAX_CARS = 12;
 const CODE = /^[a-f0-9]{12}$/;
-const TIMEOUT = 'La connexion au mode duo n’a pas répondu en 15 secondes.';
+const TIMEOUT = 'La connexion à la partie n’a pas répondu en 15 secondes.';
 const UNKNOWN_CODE = 'Code de partie inconnu. Vérifiez le code et demandez à l’hôte de garder sa partie ouverte.';
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -43,6 +56,9 @@ const integerIn = (value: unknown, min: number, max: number): boolean =>
   finite(value) && Number.isInteger(value) && value >= min && value <= max;
 const identifier = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(value);
+
+/** Un pseudo déjà nettoyé, ou vide. */
+const validName = (value: unknown): value is string => typeof value === 'string' && value === cleanName(value);
 
 function validSetup(value: unknown): boolean {
   if (!record(value) || !record(value.upgrades)) return false;
@@ -67,8 +83,16 @@ function validStanding(value: unknown): value is DuoStanding {
 function validMessage(value: unknown): value is DuoMessage {
   if (!record(value)) return false;
   switch (value.type) {
-    case 'hello': return validSetup(value.setup);
+    case 'hello': return validName(value.name) && validSetup(value.setup);
+    case 'roster': {
+      const { players, self } = value;
+      return identifier(self) && Array.isArray(players) && players.length >= 1 && players.length <= MAX_CARS &&
+        players.every(player => record(player) && identifier(player.id) && validName(player.name) && player.name !== '' && validSetup(player.setup)) &&
+        new Set(players.map(player => player.id)).size === players.length &&
+        players.some(player => player.id === 'host') && players.some(player => player.id === self);
+    }
     case 'start': return identifier(value.trackId);
+    case 'reject': return value.reason === 'full' || value.reason === 'started';
     case 'state':
       return Array.isArray(value.cars) && value.cars.length >= 1 && value.cars.length <= MAX_CARS &&
         value.cars.every(validCar) && new Set(value.cars.map(car => car.id)).size === value.cars.length;
@@ -83,7 +107,7 @@ function validMessage(value: unknown): value is DuoMessage {
   }
 }
 
-function createLink(peer: Peer) {
+function createLink(dispose: (connection?: DataConnection) => void) {
   let connection: DataConnection | undefined;
   let status: 'waiting' | 'open' | 'closed' = 'waiting';
   const openings = new Set<() => void>();
@@ -97,9 +121,9 @@ function createLink(peer: Peer) {
     if (graceful && connection?.open) {
       connection.send(CLOSE_MESSAGE);
       // Let the data channel deliver the notice before destroying the peer.
-      setTimeout(() => peer.destroy(), 300);
+      setTimeout(() => dispose(connection), 300);
     } else {
-      peer.destroy();
+      dispose(connection);
     }
     openings.clear();
     messages.clear();
@@ -126,7 +150,7 @@ function createLink(peer: Peer) {
     incoming.once('close', close);
     incoming.once('error', () => close());
     incoming.on('data', (raw: unknown) => {
-      if (status !== 'open' || typeof raw !== 'string' || raw.length > 4096) return;
+      if (status !== 'open' || typeof raw !== 'string' || raw.length > LONGEST_MESSAGE) return;
       if (raw === CLOSE_MESSAGE) {
         close();
         return;
@@ -145,11 +169,6 @@ function createLink(peer: Peer) {
       for (const handler of messages) handler(data);
     });
   }
-
-  peer.once('close', close);
-  peer.on('disconnected', () => {
-    if (status === 'waiting') close();
-  });
 
   const link: DuoLink = {
     send(message) {
@@ -179,28 +198,58 @@ function createLink(peer: Peer) {
 function connectionError(type: string): Error {
   if (type === 'peer-unavailable') return new Error(UNKNOWN_CODE);
   if (type === 'unavailable-id') return new Error('Ce code de partie est déjà utilisé. Réessayez.');
-  return new Error('Connexion au mode duo impossible. Vérifiez votre connexion et réessayez.');
+  return new Error('Connexion à la partie impossible. Vérifiez votre connexion et réessayez.');
 }
 
-export function hostDuo(): Promise<{ code: string; link: DuoLink }> {
+export function hostDuo(): Promise<DuoRoom> {
   return new Promise((resolve, reject) => {
     const code = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
     const peer = new Peer(PREFIX + code);
-    const { link, attach } = createLink(peer);
+    const links = new Set<DuoLink>();
+    let guest: Listener<DuoLink> | undefined;
+    let closed: (() => void) | undefined;
+    let roomClosed = false;
     const timer = setTimeout(() => fail(new Error(TIMEOUT)), TIMEOUT_MS);
 
     function fail(error: Error): void {
       clearTimeout(timer);
       reject(error);
-      link.close();
+      room.close();
     }
 
-    link.onClose(() => fail(connectionError('closed')));
+    const room: DuoRoom = {
+      code,
+      onGuest(handler) { guest = handler; },
+      onClose(handler) { closed = handler; if (roomClosed) handler(); },
+      close() {
+        if (roomClosed) return;
+        roomClosed = true;
+        for (const link of links) link.close();
+        setTimeout(() => peer.destroy(), 310);
+        closed?.();
+      },
+    };
+    peer.once('close', () => fail(connectionError('closed')));
+    peer.on('disconnected', () => fail(connectionError('disconnected')));
     peer.on('error', error => fail(connectionError(error.type)));
-    peer.on('connection', attach);
+    peer.on('connection', connection => {
+      if (roomClosed || connection.serialization !== 'raw') return connection.close();
+      if (links.size >= MAX_CARS - 1) {
+        connection.once('open', () => {
+          connection.send(JSON.stringify({ type: 'reject', reason: 'full' }));
+          setTimeout(() => connection.close(), 300);
+        });
+        return;
+      }
+      const { link, attach } = createLink(incoming => incoming?.close());
+      links.add(link);
+      link.onClose(() => links.delete(link));
+      link.onOpen(() => guest?.(link));
+      attach(connection);
+    });
     peer.once('open', () => {
       clearTimeout(timer);
-      resolve({ code, link });
+      resolve(room);
     });
   });
 }
@@ -211,7 +260,7 @@ export function joinDuo(code: string): Promise<DuoLink> {
 
   return new Promise((resolve, reject) => {
     const peer = new Peer();
-    const { link, attach } = createLink(peer);
+    const { link, attach } = createLink(() => peer.destroy());
     const timer = setTimeout(() => fail(new Error(TIMEOUT)), TIMEOUT_MS);
 
     function fail(error: Error): void {
@@ -221,6 +270,8 @@ export function joinDuo(code: string): Promise<DuoLink> {
     }
 
     link.onClose(() => fail(connectionError('closed')));
+    peer.once('close', () => fail(connectionError('closed')));
+    peer.on('disconnected', () => fail(connectionError('disconnected')));
     peer.on('error', error => fail(connectionError(error.type)));
     link.onOpen(() => {
       clearTimeout(timer);
