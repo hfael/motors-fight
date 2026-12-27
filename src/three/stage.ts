@@ -1,21 +1,26 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Effects, type Shot } from './effects';
 import { DAY, type Mood } from './mood';
-import { PixelBudget, QUALITY } from './quality';
+import { EffectBudget, PixelBudget, QUALITY } from './quality';
+import { EXPOSURE } from './tone';
+import './softShadows';
 
 /** Image 3D plein écran, placée sous l'interface dessinée par Phaser. */
 let renderer: THREE.WebGLRenderer | null = null;
 const finest = Math.min(window.devicePixelRatio, QUALITY.pixels);
 const budget = new PixelBudget(finest, QUALITY.fewestPixels);
+const effectBudget = new EffectBudget(finest, QUALITY.fewestPixels);
+let effects: Effects | null = null;
 
 function getRenderer(): THREE.WebGLRenderer {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ antialias: !QUALITY.simple, powerPreference: 'high-performance' });
     renderer.setPixelRatio(finest);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = EXPOSURE;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.id = 'stage';
     document.body.prepend(renderer.domElement);
   }
@@ -72,6 +77,24 @@ export function openAir(mood: Mood = DAY): THREE.Texture {
   return texture;
 }
 
+/** Lumière d'un vrai ciel, avec son horizon : reflets et clarté viennent du bon côté. À libérer avec la scène. */
+export function skyLight(sky: THREE.Object3D, soil: THREE.ColorRepresentation): THREE.Texture {
+  const scene = new THREE.Scene();
+  const parent = sky.parent;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(4900, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: soil }));
+  const place = sky.position.clone();
+  sky.position.set(0, 0, 0);
+  scene.add(sky, floor);
+  const generator = new THREE.PMREMGenerator(getRenderer());
+  const texture = generator.fromScene(scene, 0.008, 1, 12000).texture;
+  generator.dispose();
+  sky.position.copy(place);
+  parent?.add(sky);
+  floor.geometry.dispose();
+  floor.material.dispose();
+  return texture;
+}
+
 /** Avec « ?mesure » dans l'adresse, affiche de quoi comprendre une lenteur sur un appareil. */
 const measure = new URLSearchParams(location.search).has('mesure') ? createMeter() : null;
 
@@ -79,22 +102,26 @@ function createMeter(): (r: THREE.WebGLRenderer) => void {
   const label = document.createElement('div');
   label.style.cssText = 'position:fixed;left:50%;bottom:4px;transform:translateX(-50%);z-index:4;padding:2px 8px;background:#000a;color:#fff;font:12px monospace;pointer-events:none';
   document.body.append(label);
+  // Une image compte plusieurs passes : on additionne leurs dessins.
+  getRenderer().info.autoReset = false;
   let [since, frames, calls, triangles] = [performance.now(), 0, 0, 0];
   return (r) => {
     frames++;
     calls = r.info.render.calls;
     triangles = r.info.render.triangles;
+    r.info.reset();
     const spent = performance.now() - since;
     if (spent < 1000) return;
-    label.textContent = `${Math.round((frames * 1000) / spent)} img/s · ${calls} dessins · ${Math.round(triangles / 1000)}k triangles · ${r.domElement.width}×${r.domElement.height}`;
+    label.textContent = `${Math.round((frames * 1000) / spent)} img/s · ${calls} dessins · ${Math.round(triangles / 1000)}k triangles · ${r.domElement.width}×${r.domElement.height}${QUALITY.simple ? '' : ` · effets ${effectBudget.level}`}`;
     [since, frames] = [performance.now(), 0];
   };
 }
 
-export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+/** `shot` : ce qu'il faut aux effets d'image d'une course. Sans lui, la scène va droit à l'écran. */
+export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, shot?: Omit<Shot, 'scene' | 'camera'>, mirror?: (r: THREE.WebGLRenderer) => void): void {
   const r = getRenderer();
   const { innerWidth: w, innerHeight: h } = window;
-  const pixels = budget.tick(performance.now());
+  const pixels = (shot ? effectBudget : budget).tick(performance.now());
   if (pixels !== null) r.setPixelRatio(pixels);
   const size = r.getSize(new THREE.Vector2());
   if (size.x !== w || size.y !== h) r.setSize(w, h);
@@ -103,13 +130,18 @@ export function renderStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     camera.updateProjectionMatrix();
   }
   r.domElement.style.display = 'block';
-  r.render(scene, camera);
+  if (shot) {
+    if (effectBudget.level > 2) mirror?.(r);
+    (effects ??= new Effects()).render(r, { scene, camera, ...shot }, effectBudget.level);
+  } else r.render(scene, camera);
   measure?.(r);
 }
 
 /** Compile les programmes d'une scène, sans figer la page quand le navigateur le permet. */
 export async function compileStage(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
-  await getRenderer().compileAsync(scene, camera);
+  const r = getRenderer();
+  if (QUALITY.simple) await r.compileAsync(scene, camera);
+  else await (effects ??= new Effects()).compile(r, scene, camera);
 }
 
 /** Filme la scène vers une texture : rétroviseur ou écran géant. Les ombres de l'image principale servent telles quelles. `over` se dessine par-dessus. */
@@ -127,6 +159,9 @@ export function filmStage(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t
   r.setRenderTarget(null);
   r.shadowMap.autoUpdate = shadows;
 }
+
+/** Niveau d'effets en cours, voir `Effects`. */
+export const effectLevel = (): number => (QUALITY.simple ? 0 : effectBudget.level);
 
 /** Vrai quand l'appareil peine malgré une image moins fine. */
 export const strained = (): boolean => budget.strained;

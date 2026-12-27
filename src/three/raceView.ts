@@ -6,15 +6,22 @@ import { heightAt } from '../core/terrain';
 import type { CarSetup, CarState, Point, Track } from '../core/types';
 import { createCar, PLANS } from './cars';
 import { Cockpit, type Dash } from './cockpit';
+import { MIRRORED, PlanarMirror, type Mover } from './effects';
 import { Flames } from './flames';
 import { LOOKS } from './looks';
 import { DAY, type Mood } from './mood';
 import { addCarLights } from './night';
+import { Particles } from './particles';
 import { createPitCrew, type PitCrew } from './pitCrew';
 import { QUALITY } from './quality';
 import { simplifyCar, simplifyWorld } from './simplify';
+import { addScatter } from './scatter';
 import { GiantScreens } from './screens';
-import { compileStage, disposeScene, environment, filmStage, openAir, renderStage, showSnap, snapStage, strained } from './stage';
+import { compileStage, disposeScene, effectLevel, environment, filmStage, openAir, renderStage, showSnap, skyLight, snapStage, strained } from './stage';
+import { texturedWorld, translucentPlants } from './surfaces';
+import { photo } from './textures';
+import { lightOf, useLight } from './tone';
+import { Trails } from './trails';
 import { buildWorld } from './world';
 
 const WHEEL_RADIUS = 4.25;
@@ -35,6 +42,8 @@ interface CarView {
   crewBox: number;
   /** Temps écoulé depuis que la voiture est libérée. */
   freeFor: number;
+  /** Place de la voiture sur cette image et la précédente, pour le flou de mouvement. */
+  mover: Mover;
 }
 
 /** Arrêt aux stands d'une voiture : avancement du changement de pneus, et emplacement prévu s'il est connu. */
@@ -46,6 +55,8 @@ export interface PitView {
 /** L'équipe attend cette distance devant la voiture, et reste un moment après son départ. */
 const CREW_AHEAD = 190;
 const CREW_STAYS = 3;
+/** Part de la lumière du ciel calculé dans l'éclairage général. */
+const SKY_SHINE = 0.34;
 /** Sur téléphone : au-delà, une voiture n'a plus d'ombre. */
 const CAR_SHADOW = 350;
 
@@ -98,13 +109,40 @@ export class RaceView {
   /** Regard du pilote vers la sortie du virage, en radians. */
   private glance = 0;
 
+  /** Reflets de la piste, lumière du ciel et durée de l'image : pour les effets de l'ordinateur. */
+  private readonly mirrored = QUALITY.simple ? null : new PlanarMirror();
+  private readonly daylight: THREE.Texture | null = null;
+  private readonly particles: Particles;
+  private readonly trails: Trails;
+  /** Herbe et cailloux semés autour de la caméra. */
+  private readonly sown: THREE.Mesh[] = [];
+  private spent = 0;
+
   constructor(private readonly track: Track, private readonly setups: CarSetup[], names: string[] = []) {
-    this.scene = buildWorld(track);
+    this.scene = buildWorld(track, this.mirrored ?? undefined);
     this.sky = this.scene.getObjectByName('sky');
     if (QUALITY.reach < Infinity) this.listDistant();
     if (QUALITY.simple) simplifyWorld(this.scene);
-    this.mood = LOOKS[themeOf(track)].mood ?? DAY;
+    translucentPlants(this.scene);
+    const look = LOOKS[themeOf(track)];
+    this.mood = look.mood ?? DAY;
     this.sun = addLights(this.scene, QUALITY.shadowRange, this.mood);
+    const [r, g, b] = look.soil.to.map((x, i) => x * (look.ground === 'grass' ? [0.3, 0.33, 0.16][i] : [0.6, 0.52, 0.42][i]));
+    if (!QUALITY.simple) {
+      texturedWorld(this.scene);
+      this.sown = addScatter(this.scene, track, look);
+      useLight(this.scene);
+      // Le ciel en photo éclaire la scène dès qu'il est chargé, ce qui est le cas après l'écran d'accueil.
+      if (this.sky && (look.mood || photo('sky').image)) this.daylight = skyLight(this.sky, lightOf(new THREE.Color(r, g, b)).multiplyScalar(0.5));
+      if (this.daylight) {
+        this.scene.environment = this.daylight;
+        this.scene.environmentIntensity = SKY_SHINE;
+        for (const o of this.scene.children) if (o instanceof THREE.HemisphereLight) o.intensity *= 1.15;
+      }
+    }
+    this.particles = new Particles(QUALITY.puffs, QUALITY.simple);
+    this.trails = new Trails(track, this.particles, new THREE.Color(0.5, 0.42, 0.31).lerp(new THREE.Color(r, g, b), 0.35), this.mood.wet);
+    this.scene.add(this.particles.points);
     this.order = setups.map((_, i) => i);
     this.screens = new GiantScreens(this.scene, track, setups.map(({ color }, i) => ({ name: names[i] ?? '', color })));
     this.cars = setups.map((setup, i) => {
@@ -113,7 +151,7 @@ export class RaceView {
       group.rotation.order = 'YZX';
       // Les carrosseries reflètent le ciel et la route, pas la lumière du garage.
       group.traverse((o) => {
-        if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: openAir(this.mood), envMapIntensity: 0.95 });
+        if (o instanceof THREE.Mesh) Object.assign(o.material, { envMap: this.daylight ?? openAir(this.mood), envMapIntensity: this.daylight ? 0.42 : 0.95 });
       });
       if (QUALITY.simple) simplifyCar(group, i > 0);
       const find = (name: string) => group.getObjectByName(`wheel-${name}`);
@@ -123,13 +161,17 @@ export class RaceView {
       group.add(flames.mesh);
       if (this.mood.night) addCarLights(group, i === 0);
       this.scene.add(group);
-      return { group, wheels, front, heading: 0, steer: 0, flames, crew: null, crewBox: 0, freeFor: 0 };
+      if (!QUALITY.simple) useLight(group);
+      return { group, wheels, front, heading: 0, steer: 0, flames, crew: null, crewBox: 0, freeFor: 0, mover: { matrix: group.matrixWorld, before: new THREE.Matrix4() } };
     });
+    if (this.mirrored) this.chooseMirrored();
   }
 
   update(states: CarState[], dt: number, pits: PitView[] = []): void {
+    this.spent = dt;
     states.forEach((state, i) => {
       const view = this.cars[i];
+      view.mover.before.copy(view.group.matrixWorld);
       const speed = state.vx * Math.cos(state.heading) + state.vy * Math.sin(state.heading);
       this.settle(view.group, state);
       if (pits[i]) this.service(view, state, pits[i], dt);
@@ -149,12 +191,39 @@ export class RaceView {
     if (this.cockpit) this.cockpit.group.visible = driving;
     const strut = this.cars[0].group.getObjectByName('halo-strut');
     if (strut) strut.visible = !driving;
+    this.trails.update(states, this.camera.position, dt);
+    this.particles.update(dt);
     this.screens.update(states, this.order, dt);
     // Quelques images par seconde suffisent, et jamais en même temps que le rétroviseur.
     if (this.distant.length > 0 && this.frame % 6 === 0) this.hideDistant();
     if (this.frame % QUALITY.filmEvery === 1) this.screens.film(this.camera, this.sky);
     this.frame++;
-    this.redraw();
+    this.draw();
+    this.spent = 0;
+  }
+
+  /** La piste reflète ce qui dépasse du sol : voitures, tribunes, arbres et glissières, pas l'herbe ni le ciel, déjà dans la lumière. */
+  private chooseMirrored(): void {
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Light) o.layers.enable(MIRRORED);
+      if (!(o instanceof THREE.InstancedMesh)) return;
+      o.geometry.computeBoundingBox();
+      if (o.geometry.boundingBox!.max.y > 12 && o.castShadow) o.layers.enable(MIRRORED);
+    });
+    for (const { group } of this.cars) group.traverse((o) => o.layers.enable(MIRRORED));
+  }
+
+  private draw(): void {
+    if (QUALITY.simple) return renderStage(this.scene, this.camera);
+    const { group } = this.cars[0];
+    const mirrored = this.mirrored!;
+    mirrored.strength.value = effectLevel() > 2 ? 1 : 0;
+    for (const mesh of this.sown) mesh.visible = effectLevel() > 0;
+    const movers = this.cars.map(({ mover }) => mover);
+    renderStage(this.scene, this.camera, { sun: this.sun, grade: this.mood.grade, movers, dt: this.spent }, (r) => {
+      group.updateMatrixWorld();
+      mirrored.film(r, this.scene, this.camera, group.position, new THREE.Vector3(0, 1, 0).transformDirection(group.matrixWorld));
+    });
   }
 
   private listDistant(): void {
@@ -205,7 +274,7 @@ export class RaceView {
       const { model } = this.setups[0];
       this.cockpit = new Cockpit(this.setups[0], model === 'monoplace' ? null : PLANS[model]);
       group.add(this.cockpit.group);
-      this.reflection = new THREE.WebGLRenderTarget(384, 101, { samples: 2 });
+      this.reflection = new THREE.WebGLRenderTarget(384, 101, { samples: 2, type: QUALITY.simple ? THREE.UnsignedByteType : THREE.HalfFloatType });
       // Un miroir inverse la gauche et la droite.
       Object.assign(this.reflection.texture, { colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping });
       this.reflection.texture.repeat.x = -1;
@@ -244,7 +313,7 @@ export class RaceView {
 
   /** Redessine sans rien faire avancer, pendant une pause. */
   redraw(): void {
-    renderStage(this.scene, this.camera);
+    this.draw();
   }
 
   /** L'équipe sort quand la voiture entre dans les stands, change les pneus, puis rentre au garage. */
@@ -278,6 +347,7 @@ export class RaceView {
 
   /** Retour d'échappement de la voiture i, de 0 (petit) à 1 (gros). */
   flame(i: number, size: number): void {
+    this.trails.backfire(this.cars[i].group, size);
     this.cars[i].flames.fire(size);
   }
 
@@ -326,6 +396,9 @@ export class RaceView {
     this.cockpit?.dispose();
     this.reflection?.dispose();
     this.snap?.dispose();
+    this.mirrored?.dispose();
+    for (const mesh of this.sown) mesh.userData.release();
+    this.daylight?.dispose();
     this.screens.dispose();
     disposeScene(this.scene);
   }

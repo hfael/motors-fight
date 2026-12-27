@@ -5,6 +5,8 @@ import { beside, shapeAt } from '../core/track';
 import type { Track } from '../core/types';
 import { merge, part } from './parts';
 import { ground, stationsBetween, strip, type Station } from './strips';
+import { QUALITY } from './quality';
+import { GROUND, texturedGround } from './surfaces';
 import * as tex from './textures';
 
 /** Couches du sol, entre le dégagement et la route de world.ts. */
@@ -36,6 +38,10 @@ export function addPitLane(scene: THREE.Scene, track: Track, staff: Staff): void
     });
 
   const asphalt = new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 });
+  if (!QUALITY.simple) {
+    asphalt.userData.textured = true;
+    texturedGround(asphalt, GROUND.asphalt);
+  }
   ground(scene, strip(track, stations, across(() => road, (s) => lane(s).outer, 3), SURFACE, 200), asphalt);
 
   // Lignes le long de la voie, puis limites de vitesse en travers.

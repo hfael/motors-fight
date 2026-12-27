@@ -108,7 +108,7 @@ type Shot = 'roadside' | 'helicopter' | 'ahead';
 
 /** Écrans géants autour du circuit. Tous montrent la même image, filmée en direct par des caméras de télévision. */
 export class GiantScreens {
-  private readonly target = new THREE.WebGLRenderTarget(...PIXELS, { samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  private readonly target = new THREE.WebGLRenderTarget(...PIXELS, { type: QUALITY.simple ? THREE.UnsignedByteType : THREE.HalfFloatType, samples: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   /** Sur téléphone, l'image est copiée de l'écran au lieu d'être filmée à part. */
   private readonly snap = QUALITY.simple ? new THREE.FramebufferTexture(...SNAP) : null;
   private readonly glass: THREE.InstancedMesh;
