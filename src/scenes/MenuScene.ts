@@ -49,7 +49,7 @@ export class MenuScene extends Phaser.Scene {
         .on('pointerup', () => location.assign('https://hfael.github.io/motors-fight/confidentialite.html'));
     }
     textButton(this, 520, 615, 'Garage', () => this.scene.start('garage'));
-    textButton(this, 750, 615, 'Jouer en duo', () => this.scene.start('duo'));
+    textButton(this, 750, 615, 'Course en ligne', () => this.scene.start('duo'));
     const help = TOUCH
       ? 'Pouce gauche pour tourner, pouce droit pour accélérer et freiner'
       : 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause';

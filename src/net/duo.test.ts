@@ -46,27 +46,28 @@ async function host() {
 }
 
 describe('liaison duo', () => {
-  it('donne un code et accepte un seul invité', async () => {
-    const { peer, code, link } = await host();
-    expect(peer.id).toBe('motors-fight-duo-v9-' + code);
-    const first = new MockConnection();
-    const second = new MockConnection();
-    const opened = vi.fn();
-    link.onOpen(opened);
-    peer.emit('connection', first);
-    peer.emit('connection', second);
-    expect(second.close).toHaveBeenCalledOnce();
-    first.ready();
-    expect(opened).toHaveBeenCalledOnce();
-    link.send({ type: 'start', trackId: 'littoral' });
-    expect(first.send).toHaveBeenCalledWith(JSON.stringify({ type: 'start', trackId: 'littoral' }));
-
-    const closed = vi.fn();
-    link.onClose(closed);
-    first.close();
-    link.close();
-    expect(closed).toHaveBeenCalledOnce();
-    expect(peer.destroy).toHaveBeenCalledOnce();
+  it('accepte onze invites et garde les autres connexions après un départ', async () => {
+    vi.useFakeTimers();
+    const room = await host();
+    expect(room.peer.id).toBe('motors-fight-race-v10-' + room.code);
+    const guests = vi.fn();
+    room.onGuest(guests);
+    const connections = Array.from({ length: 12 }, () => new MockConnection());
+    for (const connection of connections) {
+      room.peer.emit('connection', connection);
+      connection.ready();
+    }
+    expect(guests).toHaveBeenCalledTimes(11);
+    expect(connections[11].send).toHaveBeenCalledWith(JSON.stringify({ type: 'reject', reason: 'full' }));
+    connections[0].close();
+    const replacement = new MockConnection();
+    room.peer.emit('connection', replacement);
+    replacement.ready();
+    expect(guests).toHaveBeenCalledTimes(12);
+    expect(room.peer.destroy).not.toHaveBeenCalled();
+    room.close();
+    await vi.advanceTimersByTimeAsync(310);
+    expect(room.peer.destroy).toHaveBeenCalledOnce();
   });
 
   it('normalise le code et résout seulement après ouverture', async () => {
@@ -79,7 +80,7 @@ describe('liaison duo', () => {
     peer.emit('open');
     await Promise.resolve();
     expect(resolved).not.toHaveBeenCalled();
-    expect(peer.connect).toHaveBeenCalledWith('motors-fight-duo-v9-abcdef123456', {
+    expect(peer.connect).toHaveBeenCalledWith('motors-fight-race-v10-abcdef123456', {
       serialization: 'raw', reliable: true,
     });
     peer.outgoing.ready();
@@ -91,12 +92,14 @@ describe('liaison duo', () => {
   });
 
   it('ne transmet que des classements ordonnés avec des voitures distinctes', async () => {
-    const { peer, link } = await host();
+    const { peer, onGuest } = await host();
+    const guests = vi.fn();
+    onGuest(guests);
     const connection = new MockConnection();
     peer.emit('connection', connection);
     connection.ready();
     const handler = vi.fn();
-    link.onMessage(handler);
+    guests.mock.calls[0][0].onMessage(handler);
     const hostResult = { id: 'host', timeMs: 9250 };
     const guestResult = { id: 'guest', timeMs: 9251 };
     for (const standings of [[hostResult, hostResult], [guestResult, hostResult], [hostResult], [hostResult, { ...guestResult, timeMs: -1 }]]) {

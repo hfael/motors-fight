@@ -16,7 +16,7 @@ import { GameSound } from '../core/sound';
 import { slopeAt } from '../core/terrain';
 import { nearestOnTrack, pointAlong, trackLength, TRACKS } from '../core/track';
 import { duoSession, type DuoSession } from '../net/session';
-import type { DuoMessage, DuoStanding } from '../net/duo';
+import { MAX_CARS, type DuoMessage, type DuoStanding } from '../net/duo';
 import type { CarSetup, CarState, CarStats, DriveInput, Point, RaceResult, SaveData, Track } from '../core/types';
 import { WHEEL_GUNS } from '../three/pitCrew';
 import { RaceView } from '../three/raceView';
@@ -76,8 +76,7 @@ const OPPONENTS: { name: string; skill: number; look: Partial<CarSetup> }[] = [
   { name: 'Sergent', skill: 0.48, look: { model: 'toro', livery: 'camo', color: 0xc9b58c, accent: 0x4b5a35, number: 77 } },
 ];
 /** Voitures au départ, et case du joueur : la dernière, pour que personne ne cache sa vue au départ. */
-const GRID = 12;
-const PLAYER_SLOT = 11;
+const GRID = MAX_CARS;
 /** Sur téléphone, le bas de l'écran est pour les pouces : le plan monte sous les boutons. */
 const MAP = TOUCH ? { x: 1096, y: 100, width: 150, height: 135 } : { x: 1050, y: 510, width: 200, height: 180 };
 
@@ -152,8 +151,9 @@ export class RaceScene extends Phaser.Scene {
     this.toMap = this.mapScale();
     this.createHud();
     if (this.duo) {
-      this.duo.onRaceMessage = (message) => this.receive(message);
+      this.duo.onRaceMessage = (message, sender) => this.receive(message, sender);
       this.duo.onClosed = () => this.friendLeft();
+      this.duo.onDeparture = (id) => this.friendLeft(id);
     }
     this.touch = TOUCH ? new TouchControls() : null;
     this.placeMeter();
@@ -181,7 +181,7 @@ export class RaceScene extends Phaser.Scene {
     this.game.events.on('hidden', hidden);
     this.scale.on('resize', this.placeMeter, this);
     this.events.once('shutdown', () => {
-      if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = null;
+      if (this.duo) this.duo.onRaceMessage = this.duo.onClosed = this.duo.onDeparture = null;
       this.game.events.off('hidden', hidden);
       this.events.off('back');
       this.scale.off('resize', this.placeMeter, this);
@@ -472,13 +472,9 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createRacers(): void {
-    const friend = this.duo?.friend ?? null;
-    // Seul, le joueur part de la dernière case. En duo, l'hôte conduit aussi les voitures de l'ordinateur.
-    const me = !this.duo ? 'solo' : this.duo.host ? 'host' : 'guest';
-    // Les plus rapides partent devant.
-    const rivals = OPPONENTS.slice(0, GRID - (friend ? 2 : 1));
-    const humans = friend ? [PLAYER_SLOT - 1, PLAYER_SLOT] : [PLAYER_SLOT];
-    const slots = Array.from({ length: GRID }, (_, i) => i).filter((slot) => !humans.includes(slot));
+    const me = this.duo?.self ?? 'solo';
+    const players = this.duo?.grid ?? [{ id: me, setup: this.save.setup }];
+    const rivals = OPPONENTS.slice(0, GRID - players.length);
     const shift = Phaser.Math.Between(0, 2);
     const levels = Object.values(this.save.setup.upgrades).reduce((a, b) => a + b, 0) / 3;
     // Les adversaires progressent avec le joueur, avec un léger retard.
@@ -502,11 +498,15 @@ export class RaceScene extends Phaser.Scene {
       return { name, state, stats, progress, setup, id, control, skill, target: null, pit: newPitStop(), pitLap, pitBox, home: (slot % 2 === 0 ? -1 : 1) * 14, pitting: false, remotePit: 0, lastSpeed: 0 };
     };
     this.racers = [
-      add(me, 'Vous', this.save.setup, computeStats(this.save.setup), 'player', 1, me === 'host' ? PLAYER_SLOT - 1 : PLAYER_SLOT),
-      ...(friend ? [add(me === 'host' ? 'guest' : 'host', 'Votre ami', friend, computeStats(friend), 'remote', 0.75, me === 'host' ? PLAYER_SLOT : PLAYER_SLOT - 1)] : []),
+      add(me, 'Vous', this.save.setup, computeStats(this.save.setup), 'player', 1, rivals.length + players.findIndex(player => player.id === me)),
+      ...players.flatMap(({ id, setup }, index) => id === me ? [] : [
+        add(id, id === 'host' ? 'Hôte' : `Pilote ${index + 1}`, setup, computeStats(setup),
+          this.duo?.host && !this.duo.players.some(player => player.id === id) ? 'ai' : 'remote', 0.75,
+          rivals.length + index, 2 + index % 3, (Math.floor(index / 3) * 2 - 4) * 76 + 38),
+      ]),
       ...rivals.map((o, i) =>
         // Les arrêts sont répartis sur trois tours, chacun devant son garage.
-        add(`rival-${i}`, o.name, { ...DEFAULT_SETUP, spoiler: 'small', wheels: 'sport', ...o.look }, rivalStats, me === 'guest' ? 'remote' : 'ai', o.skill, slots[i], 2 + ((i + shift) % 3), (Math.floor(i / 3) * 2 - 4) * 76 + 38),
+        add(`rival-${i}`, o.name, { ...DEFAULT_SETUP, spoiler: 'small', wheels: 'sport', ...o.look }, rivalStats, this.duo && !this.duo.host ? 'remote' : 'ai', o.skill, i, 2 + ((i + shift) % 3), (Math.floor(i / 3) * 2 - 4) * 76 + 38),
       ),
     ];
   }
@@ -519,19 +519,19 @@ export class RaceScene extends Phaser.Scene {
   private sendCars(duo: DuoSession): void {
     const round = (v: number) => Math.round(v * 1000) / 1000;
     const cars = this.racers
-      .filter((r) => r.control !== 'remote')
+      .filter((r) => duo.host || r.control === 'player')
       .map((r) => ({ ...r, tires: Math.floor(this.pitProgress(r) * 100) / 100 }))
       .map(({ id, state: s, progress, tires }) => ({
         id, pit: tires, x: round(s.x), y: round(s.y), heading: round(s.heading), vx: round(s.vx), vy: round(s.vy),
         // Arrondi vers le bas : un tour presque fini ne doit pas compter comme fini.
         progress: Math.floor(progress.total * 10000) / 10000,
       }));
-    duo.link.send({ type: 'state', cars });
+    duo.sendRace({ type: 'state', cars });
   }
 
-  private receive(message: DuoMessage): void {
+  private receive(message: DuoMessage, sender: string): void {
     if (message.type === 'finish') {
-      const guest = this.racers.find((r) => r.id === 'guest');
+      const guest = this.racers.find((r) => r.id === sender && r.control === 'remote');
       if (guest?.progress.finishMs === null) {
         guest.progress = { ...guest.progress, finishMs: Math.max(0, this.clockMs) };
         guest.progress = this.withPenalty(guest);
@@ -578,15 +578,15 @@ export class RaceScene extends Phaser.Scene {
   }
 
   /** L'ordinateur reprend les voitures de l'ami parti, pour finir la course. */
-  private friendLeft(): void {
+  private friendLeft(id?: string): void {
     // Le menu d'un duo n'arrête pas la course : on le ferme pour qu'elle ne se fige pas d'un coup.
     this.closePause();
     for (const r of this.racers) {
-      if (r.control !== 'remote') continue;
+      if (r.control !== 'remote' || (id && r.id !== id)) continue;
       r.control = 'ai';
       r.pit = { done: r.remotePit === 1, startMs: null };
     }
-    this.notice = "Votre ami est parti, l'ordinateur prend sa voiture";
+    this.notice = id ? "Un pilote est parti, l’ordinateur prend sa voiture" : "L’hôte est parti, la course continue avec les bots";
     this.time.delayedCall(5000, () => (this.notice = ''));
   }
 
@@ -689,7 +689,7 @@ export class RaceScene extends Phaser.Scene {
     if (!this.reportedFinish) {
       this.reportedFinish = true;
       this.audio?.stop();
-      if (!this.duo.host) this.duo.link.send({ type: 'finish', timeMs: finishMs });
+      if (!this.duo.host) this.duo.sendRace({ type: 'finish', timeMs: finishMs });
     }
     if (!this.duo.host) return;
     if (this.racers.some(r => r.progress.finishMs === null)) return;
@@ -697,7 +697,7 @@ export class RaceScene extends Phaser.Scene {
       const { id, progress } = this.racers[i];
       return { id, timeMs: progress.finishMs! };
     });
-    this.duo.link.send({ type: 'ranking', standings });
+    this.duo.sendRace({ type: 'ranking', standings });
     this.finish(standings);
   }
 
