@@ -11,10 +11,12 @@ import { addBuildings, addSkyline, bigWheel } from './city';
 import { addHorizon, enrichGround } from './horizon';
 import { LOOKS, type Look } from './looks';
 import { addMeadow } from './meadow';
-import { drifting, skyDome } from './mood';
+import { DAY, drifting, skyDome, sunDisc } from './mood';
 import { addLamps } from './night';
 import { MODELS, THEME_TINTS, TINTS, type ModelKind } from './props';
 import { ground, strip, type Station } from './strips';
+import { QUALITY } from './quality';
+import { GROUND, LEAF, rippled, texturedGround, type Mirrored } from './surfaces';
 import * as tex from './textures';
 import { tiles } from './tiles';
 import { addTrackside, HOMES } from './trackside';
@@ -102,6 +104,8 @@ function addSky(scene: THREE.Scene, theme: Theme, look: Look): void {
   sky.add(dome);
 
   addHorizon(sky, look, theme === 'coast');
+  const sun = QUALITY.simple ? null : sunDisc(look.mood ?? DAY);
+  if (sun) sky.add(sun);
   if (theme === 'city') addSkyline(sky, look);
 }
 
@@ -142,10 +146,18 @@ function addTerrain(scene: THREE.Scene, track: Track, material: THREE.MeshStanda
 /** Taille d'un carreau d'herbe. */
 const GRASS = 420;
 
-function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMaterial, look: Look): void {
+/** Donne son relief à un sol. Sur téléphone, l'image seule suffit. */
+function textured(material: THREE.MeshStandardMaterial, kind: keyof typeof GROUND, road?: { wet: number; mirrored: Mirrored }): THREE.MeshStandardMaterial {
+  if (QUALITY.simple) return material;
+  material.userData.textured = true;
+  texturedGround(material, GROUND[kind], road);
+  return material;
+}
+
+function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMaterial, look: Look, mirrored?: Mirrored): void {
   const half = track.roadWidth / 2;
   const stations = stationsOf(track);
-  const runoff = new THREE.MeshStandardMaterial({ map: tex.RUNOFFS[look.runoff](), roughness: 0.9 });
+  const runoff = textured(new THREE.MeshStandardMaterial({ map: tex.RUNOFFS[look.runoff](), roughness: 0.9 }), 'runoff');
   const at = (side: number, k: number) => (s: RoadStation) => {
     const width = s.reach[side < 0 ? 0 : 1] * k;
     return { offset: side * (half + width), u: width / RUNOFF };
@@ -168,7 +180,7 @@ function addRoad(scene: THREE.Scene, track: Track, grass: THREE.MeshStandardMate
   const across = [-1, -0.5, 0, 0.5, 1].map((k) => () => ({ offset: k * half, u: (k + 1) / 2 }));
   const asphalt = tex.photo('asphalt');
   asphalt.repeat.set(3, 3);
-  ground(scene, strip(track, stations, across, LIFT.road, track.roadWidth), new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.82 }));
+  ground(scene, strip(track, stations, across, LIFT.road, track.roadWidth), textured(new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.82 }), 'asphalt', mirrored && { wet: (look.mood ?? DAY).wet, mirrored }));
   ground(scene, strip(track, stations, across, LIFT.marks, track.roadWidth), new THREE.MeshStandardMaterial({ map: tex.roadMarks(), transparent: true, depthWrite: false, roughness: 0.82 }));
 
   const start = shapeAt(track, 0);
@@ -243,7 +255,7 @@ function addCurbsAndRails(scene: THREE.Scene, track: Track): void {
 function addPlants(scene: THREE.Scene, kind: PlantKind, items: Placed[]): void {
   const { solid: wood, leaves, picture } = PLANTS[kind]();
   if (wood) instances(scene, wood, items.map((p) => ({ ...p, color: 0xffffff })), true, solid(1));
-  instances(scene, leaves, items, true, new THREE.MeshStandardMaterial({ map: picture(), alphaTest: 0.4, vertexColors: true, roughness: 1 }));
+  instances(scene, leaves, items, true, new THREE.MeshStandardMaterial({ name: LEAF, map: picture(), alphaTest: 0.4, vertexColors: true, roughness: 1 }));
 }
 
 /** Un modèle large repose sur son point le plus bas : aucun coin ne flotte. */
@@ -269,14 +281,14 @@ function addWheel(scene: THREE.Scene, track: Track): void {
 }
 
 /** Construit tout le circuit. Les voitures et la caméra viennent de RaceView. */
-export function buildWorld(track: Track): THREE.Scene {
+export function buildWorld(track: Track, mirrored?: Mirrored): THREE.Scene {
   const scene = new THREE.Scene();
   const theme = themeOf(track);
   const look = LOOKS[theme];
   scene.fog = new THREE.Fog(look.haze, ...(look.fog ?? [2600, 9000]));
   addSky(scene, theme, look);
 
-  const grass = enrichGround(new THREE.MeshStandardMaterial({ map: GROUNDS[look.ground](), roughness: 1 }), look.soil);
+  const grass = textured(enrichGround(new THREE.MeshStandardMaterial({ map: GROUNDS[look.ground](), roughness: 1 }), look.soil), look.ground);
   addTerrain(scene, track, grass);
   const shore = shoreOf(track);
   if (shore) {
@@ -284,10 +296,16 @@ export function buildWorld(track: Track): THREE.Scene {
     const [x0, x1, z1] = [left - 12000, right + 12000, shore.sea + 14000];
     ground(scene, plane(x0, shore.beach, x1, shore.sea + 20, 200), new THREE.MeshStandardMaterial({ map: tex.sand(), roughness: 1 }));
     ground(scene, plane(x0, shore.sea - 5, x1, shore.sea + 9, 200).translate(0, 1, 0), new THREE.MeshStandardMaterial({ color: 0xf4fbfc }));
-    ground(scene, plane(x0, shore.sea, x1, z1, 420).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex.water(), roughness: 0.25, metalness: 0.1 }));
+    const sea = new THREE.MeshStandardMaterial({ map: tex.water(), roughness: 0.25, metalness: 0.1 });
+    if (!QUALITY.simple) {
+      sea.userData.textured = true;
+      rippled(sea);
+    }
+    const water = ground(scene, plane(x0, shore.sea, x1, z1, 420).translate(0, 0.5, 0), sea);
+    if (sea.userData.tick) water.onBeforeRender = sea.userData.tick;
   }
 
-  addRoad(scene, track, grass, look);
+  addRoad(scene, track, grass, look, mirrored);
   addCurbsAndRails(scene, track);
   addTrackside(scene, track, look);
   if (look.mood?.night) addLamps(scene, track);
@@ -295,7 +313,7 @@ export function buildWorld(track: Track): THREE.Scene {
   if (theme === 'city') addWheel(scene, track);
   addMeadow(scene, track, look);
   const { tarmac, lines } = addVenue(scene, track);
-  if (tarmac) ground(scene, tarmac.translate(0, LIFT.pad, 0), new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }));
+  if (tarmac) ground(scene, tarmac.translate(0, LIFT.pad, 0), textured(new THREE.MeshStandardMaterial({ map: tex.photo('asphalt'), color: 0xd8dadc, roughness: 0.9 }), 'asphalt'));
   if (lines) ground(scene, lines.translate(0, LIFT.pad + 0.6, 0), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
 
   const byKind = new Map<PropKind, Prop[]>();

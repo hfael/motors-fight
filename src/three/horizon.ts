@@ -118,6 +118,7 @@ float patches(vec2 p) {
 /** Sol vivant : grandes taches plus vertes ou plus sèches, terre nue par endroits, et motif de l'image cassé. */
 export function enrichGround(material: THREE.MeshStandardMaterial, { from, to, bare, amount }: Look['soil']): THREE.MeshStandardMaterial {
   const vec = (c: number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
+  material.customProgramCacheKey = () => `soil ${from} ${to} ${bare} ${amount}`;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')

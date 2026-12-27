@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Grade } from './effects';
 
 /** Lumière et ciel d'un paysage. Sans ambiance propre, un circuit se court en plein jour. */
 export interface Mood {
@@ -12,6 +13,10 @@ export interface Mood {
   shine: number;
   clouds: { amount: number; lit: number; dark: number };
   night: boolean;
+  /** Couleurs de l'image finale, et épaisseur de l'air. */
+  grade: Grade;
+  /** Part de la piste mouillée, de 0 à 1. */
+  wet: number;
   /** Ce que le vent emporte devant la caméra. */
   drift?: { colors: number[]; size: number; speed: number; fall: number };
 }
@@ -23,6 +28,8 @@ export const DAY: Mood = {
   shine: 0.45,
   clouds: { amount: 0, lit: 0xffffff, dark: 0xffffff },
   night: false,
+  grade: { shadows: [0.004, 0.002, 0.004], lights: [0.022, 0.01, -0.012], contrast: 0.2, saturation: 1.08, air: 0.22 },
+  wet: 0,
 };
 
 /** Ciel peint par la carte graphique : dégradé, soleil bas, nuages, étoiles. */
@@ -87,6 +94,30 @@ export function skyDome({ sky, sun, clouds, night }: Mood): THREE.Mesh {
   dome.renderOrder = -200;
   dome.frustumCulled = false;
   return dome;
+}
+
+/** Disque du soleil, bien plus lumineux que le ciel : c'est lui qui éblouit et qui brille sur les carrosseries. */
+export function sunDisc({ sun, night }: Mood): THREE.Mesh | null {
+  if (night) return null;
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    uniforms: { tint: { value: new THREE.Color(sun.color) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      uniform vec3 tint;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        float halo = pow(max(0.0, 1.0 - r), 3.0);
+        gl_FragColor = vec4(tint * (halo * 1.6 + 38.0 * smoothstep(0.1, 0.07, r)), 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3400, 3400), material);
+  mesh.position.set(...sun.from).setLength(8600);
+  mesh.lookAt(0, 0, 0);
+  mesh.renderOrder = -195;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 /** Feuilles mortes ou sable, emportés autour de la caméra. Tout se calcule sur la carte graphique. */

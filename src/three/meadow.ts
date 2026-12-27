@@ -5,6 +5,7 @@ import { heightAt } from '../core/terrain';
 import { beside, shapeAt, trackLength } from '../core/track';
 import type { Point, Track } from '../core/types';
 import { Cards } from './foliage';
+import { LEAF } from './surfaces';
 import type { Growth, Look } from './looks';
 import { paint } from './textures';
 import { tiles } from './tiles';
@@ -91,7 +92,7 @@ interface Sown extends Point {
 function sow(scene: THREE.Scene, track: Track, kind: Tuft, spots: Sown[], crossed = true): void {
   if (spots.length === 0) return;
   const geometry = tuftModel(kind, crossed);
-  const material = new THREE.MeshStandardMaterial({ map: tuftPicture(kind), alphaTest: 0.35, vertexColors: true, roughness: 1 });
+  const material = new THREE.MeshStandardMaterial({ name: LEAF, map: tuftPicture(kind), alphaTest: 0.35, vertexColors: true, roughness: 1 });
   const dummy = new THREE.Object3D();
   for (const group of tiles(spots, (p) => p)) {
     const mesh = new THREE.InstancedMesh(geometry, material, group.length);
