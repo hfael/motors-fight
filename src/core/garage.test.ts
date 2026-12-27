@@ -8,7 +8,7 @@ const KINDS: UpgradeKind[] = ['engine', 'tires', 'brakes'];
 
 function makeSave(money: number, level = 0): SaveData {
   return {
-    version: 1,
+    version: 1, pilot: '',
     money,
     setup: {
       model: 'rossa',

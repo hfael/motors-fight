@@ -5,6 +5,7 @@ import { TRACKS } from '../core/track';
 import { APP } from '../ui/app';
 import { reloadIfStale } from '../ui/freshVersion';
 import { setBackdrop } from '../ui/backdrop';
+import { nameButton } from '../ui/nameField';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
 
@@ -48,8 +49,9 @@ export class MenuScene extends Phaser.Scene {
       this.add.text(1264, 24, 'Confidentialité', { ...style, fontSize: '20px', padding: { x: 12, y: 12 } }).setOrigin(1, 0).setInteractive()
         .on('pointerup', () => location.assign('https://hfael.github.io/motors-fight/confidentialite.html'));
     }
-    textButton(this, 520, 615, 'Garage', () => this.scene.start('garage'));
-    textButton(this, 750, 615, 'Jouer en duo', () => this.scene.start('duo'));
+    nameButton(this, 330, 615);
+    textButton(this, 640, 615, 'Garage', () => this.scene.start('garage'));
+    textButton(this, 900, 615, 'Course en ligne', () => this.scene.start('duo'));
     const help = TOUCH
       ? 'Pouce gauche pour tourner, pouce droit pour accélérer et freiner'
       : 'Flèches ou ZQSD pour conduire, C pour la vue intérieure, V pour le commentateur, M pour couper le son, Échap ou P pour la pause';

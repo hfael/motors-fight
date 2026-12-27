@@ -88,6 +88,8 @@ export interface RaceResult {
 
 export interface SaveData {
   version: 1;
+  /** Pseudo du joueur, vide tant qu'il n'en a pas choisi. */
+  pilot: string;
   money: number;
   setup: CarSetup;
   /** Meilleur tour par identifiant de circuit, en millisecondes. */

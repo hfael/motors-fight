@@ -65,7 +65,7 @@ beforeEach(() => {
   // Sans hasard, le régime ne tremble pas : on peut le mesurer.
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   ctx = new FakeContext();
-  sound = new GameSound(ctx as unknown as AudioContext);
+  sound = new GameSound(ctx as unknown as AudioContext, 3);
   firstLoop = 0;
   model = 'rossa';
 });

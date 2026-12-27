@@ -40,7 +40,7 @@ export function openPauseMenu(scene: Phaser.Scene, { muted, silent }: { muted: b
     scene.add.rectangle(640, 360, 520, height, 0x14171c, 0.95).setStrokeStyle(2, 0xe5383b),
     scene.add.text(640, top + 62, 'Pause', { ...style, fontSize: '52px', fontStyle: 'bold' }).setOrigin(0.5),
     scene.add
-      .text(640, top + height - 40, restart ? (TOUCH ? 'La course attend votre retour' : 'Échap ou P pour reprendre') : 'À deux, la course continue pendant la pause', { ...style, fontSize: '18px', color: '#c3cad2' })
+      .text(640, top + height - 40, restart ? (TOUCH ? 'La course attend votre retour' : 'Échap ou P pour reprendre') : 'En ligne, la course continue pendant la pause', { ...style, fontSize: '18px', color: '#c3cad2' })
       .setOrigin(0.5),
   ];
   parts.forEach((part) => part.setScrollFactor(0).setDepth(30));
