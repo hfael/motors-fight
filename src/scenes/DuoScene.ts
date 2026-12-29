@@ -10,6 +10,7 @@ import { APP } from '../ui/app';
 import { startRace } from '../ui/loading';
 import { nameButton } from '../ui/nameField';
 import { modelPicker } from '../ui/modelPicker';
+import { accent, displayFont, muted, panel } from '../ui/menuStyle';
 import { textButton } from '../ui/textButton';
 import { TOUCH } from '../ui/touch';
 
@@ -91,6 +92,7 @@ export class DuoScene extends Phaser.Scene {
     const save = loadSave();
     this.view ??= new GarageView();
     this.view.setCar(save.setup);
+    panel(this, 650, 249, 594, 338, 0.89);
     modelPicker(this, 960, 320, save, (model) => {
       const next = setAppearance(save, { model });
       writeSave(next);
@@ -125,6 +127,7 @@ export class DuoScene extends Phaser.Scene {
   private invitation(code: string): void {
     const url = `${location.origin}${location.pathname}?duo=${code}`;
     const send = APP !== null || (TOUCH && 'share' in navigator);
+    panel(this, 124, 480, 512, 106, 0.9);
     const copy = textButton(this, 380, 520, send ? 'Envoyer le lien' : 'Copier le lien', () => {
       if (APP) return APP.share(url);
       if (send) return void navigator.share({ title: 'Motors Fight', url }).catch(() => {});
@@ -145,8 +148,10 @@ export class DuoScene extends Phaser.Scene {
   private show(message: string): void {
     this.children.removeAll(true);
     const style = { fontFamily: 'sans-serif', color: '#ffffff' };
-    this.add.text(640, 70, 'Course en ligne', { ...style, fontSize: '56px', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(640, 145, message, { ...style, fontSize: '26px', color: '#c5ccd6' }).setOrigin(0.5);
+    panel(this, 40, 30, 1200, 215, 0.88);
+    accent(this, 40, 62, 82);
+    this.add.text(640, 81, 'Course en ligne', { ...style, fontFamily: displayFont, fontSize: '52px', fontStyle: 'bold italic' }).setOrigin(0.5);
+    this.add.text(640, 145, message, { ...style, fontSize: '26px', color: muted }).setOrigin(0.5);
     textButton(this, 480, 620, 'Menu', () => this.leave());
   }
 
