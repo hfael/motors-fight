@@ -78,19 +78,22 @@ export class GarageScene extends Phaser.Scene {
     this.children.removeAll(true);
     panel(this, TOUCH ? 38 : 616, 88, TOUCH ? 1204 : 646, 64);
     panel(this, TOUCH ? 454 : 616, 157, TOUCH ? 808 : 646, 493, 0.88);
-    panel(this, 40, 468, TOUCH ? 402 : 555, 155, 0.88);
+    panel(this, 40, 468, TOUCH ? 402 : 555, this.preview ? 167 : 144, 0.88);
     accent(this, 40, 30, 45);
     this.hint = this.label(640, 672, '', 20).setColor('#ffd166');
     const { money } = this.save;
     const setup = this.preview ? { ...this.save.setup, model: this.preview } : this.save.setup;
     const fixed = (key: keyof CarSetup) => FIXED_LOOKS[setup.model]?.includes(key) ?? false;
-    this.label(58, 24, 'Garage', 46).setFontFamily(displayFont).setFontStyle('bold italic').setPadding(0, 0, 8, 0);
+    this.label(62, 24, 'GARAGE', 46).setFontFamily(displayFont).setFontStyle('bold italic').setPadding(0, 0, 8, 0);
     this.label(1220, 37, `${money.toLocaleString('fr-FR')} crédits`, 26).setOrigin(1, 0).setColor('#ffcf7e');
 
     this.view.setCar(setup);
     const stats = computeStats(setup);
-    this.label(60, 484, MODELS[setup.model], 33).setFontFamily(displayFont).setFontStyle('bold');
-    this.label(60, 534, `${Math.round(stats.maxSpeed * 0.45)} km/h  ·  Adhérence ${Math.round(stats.grip * 100)} %`, 22).setColor(muted);
+    this.label(60, 482, MODELS[setup.model].toUpperCase(), 34).setFontFamily(displayFont).setFontStyle('bold');
+    this.label(60, 534, `${Math.round(stats.maxSpeed * 0.45)} km/h`, 24).setFontStyle('bold');
+    this.label(213, 534, `${Math.round(stats.grip * 100)} %`, 24).setFontStyle('bold');
+    this.label(60, 564, 'VITESSE', 14).setColor(muted);
+    this.label(213, 564, 'ADHÉRENCE', 14).setColor(muted);
 
     const change = (c: Partial<Look>) => this.apply(setAppearance(this.save, c));
     this.sale(money);
@@ -144,7 +147,7 @@ export class GarageScene extends Phaser.Scene {
     }
     if (this.tab === 'engine') this.upgrades(setup, money);
     if (TOUCH) this.enlarge(this.children.list.filter((o) => !before.has(o)));
-    textButton(this, 140, 650, 'Retour', () => this.scene.start(this.back));
+    textButton(this, 140, 663, '‹  Retour', () => this.scene.start(this.back)).setFontSize(25);
   }
 
   /** Agrandit les réglages, à droite de la voiture. */
@@ -173,7 +176,7 @@ export class GarageScene extends Phaser.Scene {
       const button = textButton(this, x, 120, label, () => {
         this.tab = value;
         this.draw();
-      }).setOrigin(0, 0.5).setFontSize(TOUCH ? 26 : 20).setPadding(TOUCH ? 17 : 12, TOUCH ? 16 : 10);
+      }).setOrigin(0, 0.5).setFontSize(TOUCH ? 26 : 18).setPadding(TOUCH ? 17 : 10, TOUCH ? 16 : 11);
       if (value === this.tab) button.setBackgroundColor('#b52237').disableInteractive();
       x += button.width + 6;
     }
@@ -205,8 +208,8 @@ export class GarageScene extends Phaser.Scene {
     const model = this.preview;
     if (!model) return;
     const price = CAR_PRICES[model] ?? 0;
-    if (money < price) this.label(60, 575, `${price} crédits · Il en manque ${price - money}`, 22).setColor('#ffd166');
-    else textButton(this, 60, 592, `Acheter la ${MODELS[model]}, ${price} crédits`, () => this.apply(buyCar(this.save, model)), 'primary').setOrigin(0, 0.5).setFontSize(24).setPadding(18, 10);
+    if (money < price) this.label(60, 599, `${price} crédits · Il en manque ${price - money}`, 22).setColor('#ffd166');
+    else textButton(this, 60, 609, `Acheter la ${MODELS[model]}, ${price} crédits`, () => this.apply(buyCar(this.save, model)), 'primary').setOrigin(0, 0.5).setFontSize(24).setPadding(18, 10);
   }
 
   private label(x: number, y: number, text: string, size: number): Phaser.GameObjects.Text {
