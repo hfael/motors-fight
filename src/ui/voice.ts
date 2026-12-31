@@ -1,8 +1,13 @@
 import { APP } from './app';
+import { Clips } from './clips';
 
-/** Voix française du navigateur, ou du téléphone dans l'application. Sans voix française, `say` renvoie faux et seuls les sous-titres restent. */
+/**
+ * Le commentateur enregistré. S'il n'a pas pu être chargé : la voix française du navigateur, ou du téléphone dans l'application.
+ * Sans voix française, `say` renvoie faux et seuls les sous-titres restent.
+ */
 export class Voice {
   private readonly speech = typeof speechSynthesis === 'undefined' ? null : speechSynthesis;
+  private readonly clips: Clips | null;
   private voice: SpeechSynthesisVoice | null = null;
   /** Gardée en mémoire : sinon certains navigateurs oublient de prévenir de la fin. */
   private current: SpeechSynthesisUtterance | null = null;
@@ -17,13 +22,18 @@ export class Voice {
   };
 
   /** `onTalk` : vrai quand la voix commence, faux quand elle s'arrête. Pour baisser le moteur. */
-  constructor(private readonly onTalk: (talking: boolean) => void) {
+  constructor(sound: AudioContext | null, private readonly onTalk: (talking: boolean) => void) {
+    this.clips = sound && new Clips(sound, onTalk);
     this.choose();
     // La liste des voix arrive souvent un peu après la page.
     this.speech?.addEventListener('voiceschanged', this.choose);
   }
 
   say(text: string, urgent: boolean): boolean {
+    if (this.clips?.ready) {
+      this.clips.say(text, urgent);
+      return true;
+    }
     if (APP) return this.sayInApp(APP, text, urgent);
     if (!this.speech || !this.voice) return false;
     if (this.current && !urgent) return true;
@@ -63,6 +73,7 @@ export class Voice {
   }
 
   stop(): void {
+    this.clips?.stop();
     if (this.phrase !== null) {
       this.phrase = null;
       APP?.hush();
@@ -76,6 +87,7 @@ export class Voice {
 
   dispose(): void {
     this.stop();
+    this.clips?.dispose();
     this.speech?.removeEventListener('voiceschanged', this.choose);
   }
 }

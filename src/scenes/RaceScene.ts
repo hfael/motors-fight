@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { aiInput, chooseLine, pitInput, pitReach, type Line, type Place } from '../core/ai';
 import { keepInside } from '../core/barriers';
 import { Commentator, type Line as Phrase } from '../core/commentary';
+import type { RIVALS } from '../core/phrases';
 import { computeStats, DEFAULT_SETUP, MAX_UPGRADE_LEVEL } from '../core/car';
 import { ENGINES } from '../core/engines';
 import { Gearbox } from '../core/gearbox';
@@ -67,7 +68,7 @@ const LAP_MESSAGE_MS = 3500;
 /** En ligne, temps laissé aux autres après l'arrivée du premier joueur. */
 const LAST_CALL_MS = 90_000;
 /** Du plus rapide au plus lent. */
-const OPPONENTS: { name: string; skill: number; look: Partial<CarSetup> }[] = [
+const OPPONENTS: { name: (typeof RIVALS)[number]; skill: number; look: Partial<CarSetup> }[] = [
   { name: 'Nova', skill: 0.95, look: { model: 'apex', livery: 'racing', color: 0x1e88e5, kit: 'race', number: 1 } },
   { name: 'Blitz', skill: 0.91, look: { model: 'monoplace', livery: 'racing', color: 0xe53935, number: 5 } },
   { name: 'Ombre', skill: 0.87, look: { model: 'nocturne', rim: 'black' } },
@@ -178,7 +179,7 @@ export class RaceScene extends Phaser.Scene {
     this.audio?.setCar(this.save.setup.model);
     this.audio?.setRace(this.racers.slice(1).map((r) => r.setup.model), placeVenue(this.track).stands);
     this.commentator = new Commentator(this.track.name, this.track.laps);
-    this.voice = new Voice((talking) => this.audio?.setQuiet(talking));
+    this.voice = new Voice(this.sound instanceof Phaser.Sound.WebAudioSoundManager ? this.sound.context : null, (talking) => this.audio?.setQuiet(talking));
     this.input.keyboard!.on('keydown-V', (event: KeyboardEvent) => {
       if (!event.repeat) this.toggleCommentator();
     });

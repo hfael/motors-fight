@@ -1,3 +1,5 @@
+import { capital, FIXED, ME, SAY } from './phrases';
+
 /** Ce que le commentateur voit d'une voiture. La première de la liste est celle du joueur. */
 export interface Seen {
   name: string;
@@ -33,11 +35,6 @@ const LULL_MS = 11000;
 /** Deux voitures à moins de cette part de tour se battent. */
 const DUEL = 0.006;
 
-const ME = 'notre pilote';
-const ORDINALS = ['première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième', 'neuvième', 'dixième', 'onzième', 'douzième'];
-const place = (n: number) => `${ORDINALS[n - 1] ?? `${n}e`} place`;
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /** Suit la course et choisit quoi dire, sans rien savoir du son ni de l'écran. */
 export class Commentator {
   /** Ordre annoncé au public, et ordre en attente de confirmation. */
@@ -60,15 +57,15 @@ export class Commentator {
     this.before = cars.map((car) => ({ ...car }));
     if (was.length !== cars.length) {
       this.think(now, 9, 3000, false, [
-        `Bienvenue sur le circuit ${this.circuit} ! ${cars.length} voitures sur la grille, ${this.laps} tours à parcourir.`,
-        `Les moteurs chauffent sur le circuit ${this.circuit}. ${this.laps} tours, ${cars.length} voitures, un seul vainqueur !`,
+        `${SAY.welcome(this.circuit)} ${SAY.grid(cars.length, this.laps)}`,
+        `${SAY.warm(this.circuit)} ${SAY.only(cars.length, this.laps)}`,
       ]);
       return this.speak(now);
     }
     if (now < 0) return this.speak(now);
     if (this.order === null) {
       this.order = [...order];
-      this.think(now, 10, 1500, true, ["C'est parti !", 'Et c’est le départ !', 'Les feux sont éteints, c’est parti !']);
+      this.think(now, 10, 1500, true, [...FIXED.start]);
       return this.speak(now);
     }
     this.watchLaps(now, was, cars, order);
@@ -81,12 +78,13 @@ export class Commentator {
   /** Arrivée du joueur : la dernière phrase de la course. */
   finish(position: number, penalty: boolean): Line {
     this.over = true;
+    const [v, again] = [FIXED.victory, FIXED.again];
     const line = position === 1
-      ? this.pick(['Victoire de notre pilote ! Quelle course magnifique !', 'C’est gagné ! Notre pilote passe la ligne en tête !', 'Le drapeau à damier, et c’est la victoire ! Bravo !'])
+      ? this.pick([`${v[0]} ${v[1]}`, `${v[2]} ${v[3]}`, `${v[4]} ${v[5]}`])
       : position <= 3
-        ? this.pick([`Notre pilote termine à la ${place(position)}, c’est un podium !`, `Drapeau à damier ! Un beau podium, ${place(position)} pour notre pilote !`])
-        : this.pick([`Notre pilote termine à la ${place(position)}. On attend la revanche !`, `Drapeau à damier, ${place(position)} pour notre pilote. Il fera mieux la prochaine fois !`]);
-    return { text: penalty ? `${line} Et une pénalité, faute d’arrêt aux stands.` : line, urgent: true };
+        ? this.pick([SAY.podium(position), `${FIXED.flag} ${SAY.podium(position)}`])
+        : this.pick([`${SAY.ends(position)} ${again[0]}`, `${FIXED.flag} ${SAY.ends(position)} ${again[1]}`]);
+    return { text: penalty ? `${line} ${FIXED.penalty}` : line, urgent: true };
   }
 
   private name(cars: Seen[], i: number): string {
@@ -98,30 +96,29 @@ export class Commentator {
     const [old, lap] = [Math.floor(was[leader].total), Math.floor(cars[leader].total)];
     const name = this.name(cars, leader);
     if (lap > old && lap >= 1) {
-      if (lap === this.laps - 1) this.think(now, 9, 5000, true, [`Dernier tour ! ${capital(name)} est en tête !`, `La cloche sonne, c’est le dernier tour ! ${capital(name)} mène la course !`]);
+      if (lap === this.laps - 1) this.think(now, 9, 5000, true, [`${FIXED.last[0]} ${SAY.ahead(name)}`, `${FIXED.last[1]} ${SAY.leads(name)}`]);
       else if (lap < this.laps) {
         const left = this.laps - lap;
-        this.think(now, 5, 5000, false, [`${capital(name)} boucle le tour ${lap} en tête. Encore ${left} tours !`, `Tour ${lap + 1} sur ${this.laps}, et c’est ${name} qui mène.`]);
+        this.think(now, 5, 5000, false, [`${SAY.lapLed(name)} ${SAY.left(left)}`, `${SAY.lap(lap + 1, this.laps)} ${SAY.leading(name)}`]);
       }
     }
     cars.forEach((car, i) => {
-      if (i !== 0 && car.finished && !was[i].finished && order[0] === i) this.think(now, 9, 5000, true, [`${capital(this.name(cars, i))} passe la ligne et gagne la course !`]);
+      if (i !== 0 && car.finished && !was[i].finished && order[0] === i) this.think(now, 9, 5000, true, [SAY.wins(car.name)]);
     });
     const mine = Math.floor(cars[0].total);
     if (leader !== 0 && mine > Math.floor(was[0].total) && mine >= 1 && mine < this.laps) {
-      const at = place(order.indexOf(0) + 1);
-      this.think(now, 6, 4000, false, [`Notre pilote passe la ligne à la ${at}.`, `${capital(at)} pour notre pilote au passage sur la ligne.`]);
+      this.think(now, 6, 4000, false, [SAY.crosses(order.indexOf(0) + 1)]);
     }
   }
 
   private watchPits(now: number, was: Seen[], cars: Seen[]): void {
     cars.forEach((car, i) => {
-      const name = capital(this.name(cars, i));
+      const name = this.name(cars, i);
       const weight = i === 0 ? 8 : 4;
       if (was[i].tires === 0 && car.tires > 0 && car.tires < 1) {
-        this.think(now, weight, 2500, false, [`${name} s’arrête aux stands ! Les mécaniciens se jettent sur les roues.`, `Arrêt aux stands pour ${this.name(cars, i)}, quatre pneus neufs !`]);
+        this.think(now, weight, 2500, false, [`${SAY.stops(name)} ${FIXED.crew}`, SAY.tires(name)]);
       }
-      if (i === 0 && was[i].tires < 1 && car.tires === 1) this.think(now, 8, 3000, false, ['C’est reparti, quel arrêt rapide !', 'Pneus neufs, notre pilote peut attaquer !']);
+      if (i === 0 && was[i].tires < 1 && car.tires === 1) this.think(now, 8, 3000, false, [...FIXED.out]);
     });
   }
 
@@ -137,19 +134,19 @@ export class Commentator {
     if (to < from) {
       const passed = old[to - 1];
       const rival = this.name(cars, passed);
-      if (to === 1) this.think(now, 9, 3000, true, ['Notre pilote prend la tête de la course !', `Il l’a fait ! Notre pilote double ${rival} et prend la tête !`]);
-      else if (from - to > 1) this.think(now, 8, 3000, true, [`Notre pilote gagne ${from - to} places d’un coup ! Le voilà à la ${place(to)} !`]);
-      else this.think(now, 8, 2500, true, [`Notre pilote double ${rival} ! ${capital(place(to))} !`, `Quel dépassement sur ${rival} ! Notre pilote est à la ${place(to)} !`, `Et ça passe devant ${rival} !`]);
+      if (to === 1) this.think(now, 9, 3000, true, [FIXED.lead, `${FIXED.did} ${SAY.passes(rival)} ${FIXED.front}`]);
+      else if (from - to > 1) this.think(now, 8, 3000, true, [`${SAY.jump(from - to)} ${SAY.at(to)}`]);
+      else this.think(now, 8, 2500, true, [`${SAY.passes(rival)} ${SAY.place(to)}`, `${SAY.move(rival)} ${SAY.at(to)}`, SAY.through(rival)]);
     } else if (to > from) {
-      const rival = capital(this.name(cars, order[from - 1]));
+      const rival = this.name(cars, order[from - 1]);
       if (!calm(0)) return;
-      this.think(now, 7, 2500, false, [`${rival} passe devant notre pilote, qui recule à la ${place(to)}.`, `Aïe, ${rival} prend l’avantage ! Notre pilote doit réagir.`]);
+      this.think(now, 7, 2500, false, [`${SAY.lost(rival)} ${SAY.back(to)}`, `${SAY.ouch(rival)} ${FIXED.react}`]);
     } else if (order[0] !== old[0]) {
-      this.think(now, 6, 3000, false, [`Changement en tête : ${this.name(cars, order[0])} mène la course !`, `${capital(this.name(cars, order[0]))} prend la première place !`]);
+      this.think(now, 6, 3000, false, [`${FIXED.change} ${SAY.leads(this.name(cars, order[0]))}`, SAY.first(this.name(cars, order[0]))]);
     } else {
       const at = order.findIndex((i, rank) => i !== old[rank]);
       const [up, down] = [order[at], order[at + 1]];
-      if (up !== undefined && down !== undefined && calm(down)) this.think(now, 3, 2000, false, [`${this.name(cars, up)} double ${this.name(cars, down)} pour la ${place(at + 1)}.`, `Belle manœuvre de ${this.name(cars, up)} sur ${this.name(cars, down)} !`, `Derrière, ${this.name(cars, up)} prend le meilleur sur ${this.name(cars, down)}.`, `${this.name(cars, down)} se fait surprendre par ${this.name(cars, up)} !`]);
+      if (up && down && calm(down)) this.think(now, 3, 2000, false, [SAY.pair(this.name(cars, up), this.name(cars, down)), SAY.nice(this.name(cars, up)), SAY.fooled(this.name(cars, down))]);
     }
   }
 
@@ -158,14 +155,14 @@ export class Commentator {
     const at = order.indexOf(0);
     const gap = (rank: number) => Math.abs(cars[order[rank]].total - cars[order[rank + 1]].total);
     const lines: string[] = [];
-    if (at > 0 && gap(at - 1) < DUEL) lines.push(`Notre pilote est dans les roues de ${this.name(cars, order[at - 1])}, ça va passer !`, `Regardez cet écart, ${this.name(cars, order[at - 1])} est à portée !`);
-    if (at + 1 < order.length && gap(at) < DUEL) lines.push(`Attention, ${this.name(cars, order[at + 1])} revient très fort derrière notre pilote !`, `${this.name(cars, order[at + 1])} met la pression sur notre pilote !`);
+    if (at > 0 && gap(at - 1) < DUEL) lines.push(SAY.close(this.name(cars, order[at - 1])), SAY.reach(this.name(cars, order[at - 1])));
+    if (at + 1 < order.length && gap(at) < DUEL) lines.push(SAY.chased(this.name(cars, order[at + 1])), SAY.pressed(this.name(cars, order[at + 1])));
     const duel = order.findIndex((_, rank) => rank + 1 < order.length && rank !== at && rank + 1 !== at && gap(rank) < DUEL);
-    if (duel >= 0) lines.push(`Belle bagarre entre ${this.name(cars, order[duel])} et ${this.name(cars, order[duel + 1])} pour la ${place(duel + 1)} !`);
-    if (at === 0) lines.push('Notre pilote mène la course, avec un rythme impressionnant.', 'Personne ne semble pouvoir arrêter notre pilote.');
-    else lines.push(`Notre pilote est à la ${place(at + 1)}, la course est encore longue.`, `En tête, ${this.name(cars, order[0])} garde un bon rythme.`);
-    if (cars[0].tires === 0 && cars[0].total > 0.6) lines.push('Notre pilote ne s’est pas encore arrêté aux stands. C’est obligatoire, ne l’oublions pas !');
-    lines.push('Quelle ambiance dans les tribunes !', 'Suivez les images en direct sur les écrans géants !');
+    if (duel >= 0) lines.push(SAY.duel(this.name(cars, order[duel])));
+    if (at === 0) lines.push(...FIXED.mine);
+    else lines.push(SAY.still(at + 1), SAY.pace(this.name(cars, order[0])));
+    if (cars[0].tires === 0 && cars[0].total > 0.6) lines.push(FIXED.pit.join(' '));
+    lines.push(...FIXED.mood);
     this.think(now, 1, 500, false, lines);
   }
 

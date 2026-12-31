@@ -14,6 +14,7 @@ npm run build    # vérification des types et version finale
 - `src/core` : règles du jeu sans Phaser, testables seules. `types.ts` contient les types partagés.
 - `src/scenes` : écrans (menu, garage, course).
 - `src/ui` : éléments d'interface réutilisables.
+- `public/voix` : phrases enregistrées du commentateur, écrites dans `src/core/phrases.ts`. `outils/voix.mjs` enregistre celles qui manquent avec ElevenLabs, avec une clé qui reste hors du dépôt.
 
 ## Téléphone
 
