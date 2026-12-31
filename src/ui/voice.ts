@@ -30,7 +30,7 @@ export class Voice {
   }
 
   say(text: string, urgent: boolean): boolean {
-    if (this.clips?.ready) {
+    if (this.clips && !this.clips.missing) {
       this.clips.say(text, urgent);
       return true;
     }
