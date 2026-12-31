@@ -1,7 +1,5 @@
 import { sentences } from '../core/phrases';
 
-/** Phrase → fichier de public/voix. Vide tant qu'on ne l'a pas, ou si le chargement échoue. */
-let index: Promise<Record<string, string>> | null = null;
 /** Sons déjà décodés, gardés d'une course à l'autre. */
 const sounds = new Map<string, Promise<Clip | null>>();
 
@@ -14,12 +12,29 @@ interface Clip {
 }
 
 const base = 'voix/';
+
+/** Phrase → fichier de public/voix. Null si la liste n'a pas pu être chargée, après trois essais. */
+async function readIndex(): Promise<Record<string, string> | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      // Toujours la liste de la version en ligne, pas celle gardée par le navigateur.
+      const reply = await fetch(`${base}index.json`, { cache: 'no-cache' });
+      if (reply.ok) return await reply.json();
+    } catch {
+      // Connexion coupée : on réessaie.
+    }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  return null;
+}
+/** Demandée dès l'ouverture du jeu, pour être là à la première phrase de la première course. */
+const index = readIndex();
 /** Entre deux phrases d'une même annonce, en secondes. */
 const GAP = 0.09;
 /** Force moyenne visée : toutes les phrases sortent au même niveau. */
 const LEVEL = 0.16;
 /** Une phrase qui met plus longtemps à arriver n'est plus d'actualité. */
-const LATE_MS = 1500;
+const LATE_MS = 2500;
 
 /** Repère la partie parlée et sa force. */
 function clip(buffer: AudioBuffer): Clip {
@@ -42,7 +57,8 @@ function clip(buffer: AudioBuffer): Clip {
 /** Le commentateur enregistré. Une phrase sans enregistrement (le pseudo d'un ami) reste en sous-titre. */
 export class Clips {
   private readonly out: GainNode;
-  private known: Record<string, string> = {};
+  /** Vrai si les enregistrements sont introuvables : il faut une autre voix. */
+  missing = false;
   private playing: AudioBufferSourceNode[] = [];
   private turn = 0;
   private busy = false;
@@ -53,26 +69,17 @@ export class Clips {
     limiter.threshold.value = -8;
     limiter.ratio.value = 5;
     this.out.connect(limiter).connect(ctx.destination);
-    index ??= fetch(`${base}index.json`).then((r) => (r.ok ? r.json() : {})).catch(() => {
-      index = null;
-      return {};
-    });
-    void index.then((known) => (this.known = known));
-  }
-
-  get ready(): boolean {
-    return Object.keys(this.known).length > 0;
+    void index.then((known) => (this.missing = known === null));
   }
 
   say(text: string, urgent: boolean): void {
     if (this.busy && !urgent) return;
     this.stop();
-    const files = sentences(text).map((sentence) => this.known[sentence]).filter((file) => file !== undefined);
-    if (files.length === 0) return;
     const turn = ++this.turn;
     const asked = performance.now();
     this.busy = true;
-    void Promise.all(files.map((file) => this.load(file))).then((loaded) => {
+    const files = index.then((known) => sentences(text).map((sentence) => known?.[sentence]).filter((file) => file !== undefined));
+    void files.then((list) => Promise.all(list.map((file) => this.load(file)))).then((loaded) => {
       if (turn !== this.turn) return;
       const clips = loaded.filter((c) => c !== null);
       if (clips.length === 0 || performance.now() - asked > LATE_MS) this.busy = false;
